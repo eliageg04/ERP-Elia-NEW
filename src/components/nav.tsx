@@ -12,7 +12,6 @@ import {
   Users,
   ClipboardList,
   Truck,
-  TrendingUp,
   Inbox,
   Settings,
   ScrollText,
@@ -50,7 +49,6 @@ const NAV: NavGroup[] = [
       { href: "/customers", label: "Kunden", icon: Users },
       { href: "/customer-orders", label: "Bestellungen", icon: ClipboardList },
       { href: "/shipments", label: "Versand", icon: Truck },
-      { href: "/reports", label: "Margen & Reports", icon: TrendingUp },
     ],
   },
   {
