@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { getCurrentUser } from "@/server/auth";
 import { PageHeader, Card } from "@/components/ui";
+import { ActionButton } from "@/components/form";
+import { resetAllDataAction } from "@/server/actions/settings";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Einstellungen" };
@@ -60,6 +62,24 @@ export default async function SettingsPage() {
           Für automatische Backups einen täglichen Cron-Job einrichten – Details im README.
         </p>
       </Card>
+
+      {user?.role === "ADMIN" && (
+        <Card title="Alles auf null (Daten-Reset)">
+          <p className="mb-3 text-sm text-ink-secondary">
+            Löscht <strong>alle Produkte, Bestände, Vorbestellungen, Verkäufe, Rechnungen und Importe</strong> –
+            für einen sauberen Neustart mit frischen Import-Dateien. Großhändler, Kunden, Benutzer und
+            Einstellungen bleiben erhalten. Das kann nicht rückgängig gemacht werden.
+          </p>
+          <ActionButton
+            action={resetAllDataAction}
+            variant="danger"
+            size="md"
+            confirmMessage="Wirklich ALLE Produkte, Bestände, Bestellungen und Importe unwiderruflich löschen? Großhändler, Kunden und Benutzer bleiben erhalten."
+          >
+            Alle Daten löschen
+          </ActionButton>
+        </Card>
+      )}
 
       {user?.role !== "ADMIN" && (
         <p className="text-sm text-ink-tertiary">

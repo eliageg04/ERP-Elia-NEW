@@ -254,3 +254,56 @@ export async function saveVorlaeufigesErgebnisAction(_prev: ActionState, formDat
     });
   });
 }
+
+/**
+ * Danger Zone: setzt alle Produkt- und Bewegungsdaten zurück.
+ * Löscht Produkte, Bestände, Vorbestellungen, Verkäufe, Rechnungen,
+ * Importe, Notizen und den Aktivitäts-Feed. Großhändler, Kunden,
+ * Benutzer, Einheiten und Einstellungen bleiben erhalten.
+ */
+export async function resetAllDataAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const admin = await requireRole("ADMIN");
+    void formData;
+    await db.$transaction(
+      async (tx) => {
+        // Reihenfolge: erst Kind-Tabellen, dann Eltern (Fremdschlüssel)
+        await tx.trackingEvent.deleteMany();
+        await tx.lotConsumption.deleteMany();
+        await tx.allocation.deleteMany();
+        await tx.payment.deleteMany();
+        await tx.invoiceLine.deleteMany();
+        await tx.invoice.deleteMany();
+        await tx.cost.deleteMany();
+        await tx.customerShipmentItem.deleteMany();
+        await tx.customerShipment.deleteMany();
+        await tx.inventoryTransaction.deleteMany();
+        await tx.purchaseLot.deleteMany();
+        await tx.goodsReceiptItem.deleteMany();
+        await tx.goodsReceipt.deleteMany();
+        await tx.inboundShipmentItem.deleteMany();
+        await tx.inboundShipment.deleteMany();
+        await tx.customerOrderLine.deleteMany();
+        await tx.customerOrder.deleteMany();
+        await tx.purchaseOrderLine.deleteMany();
+        await tx.purchaseOrder.deleteMany();
+        await tx.importItem.deleteMany();
+        await tx.importBatch.deleteMany();
+        await tx.supplierProductMapping.deleteMany();
+        await tx.unitConversion.deleteMany();
+        await tx.note.deleteMany();
+        await tx.activityEvent.deleteMany();
+        await tx.product.deleteMany();
+      },
+      { timeout: 60_000 }
+    );
+    await writeAudit({
+      userId: admin.id,
+      entityType: "SETTING",
+      entityId: "reset",
+      action: "DELETE",
+      comment:
+        "Kompletter Daten-Reset: Produkte, Bestände, Bestellungen, Verkäufe, Rechnungen und Importe gelöscht",
+    });
+  });
+}
