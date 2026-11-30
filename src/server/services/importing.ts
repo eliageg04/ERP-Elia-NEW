@@ -153,7 +153,9 @@ export async function createImportBatch(params: {
   });
 
   const contactKind = params.kind === "CUSTOMERS" || params.kind === "SUPPLIERS";
-  const newProductsExpected = params.kind === "PRODUCTS" || params.kind === "OPENING_STOCK";
+  // Eigene Listen (Produkte, Bestand, Vorbestellungen): Namen sind exakt so gemeint.
+  // Ein ähnlicher Name ist dort ein anderes Produkt (z. B. „WWE Royalty“ ≠ „UFC Royalty“).
+  const newProductsExpected = ["PRODUCTS", "OPENING_STOCK", "PURCHASE_ORDER"].includes(params.kind);
 
   for (let i = 0; i < rows.length; i++) {
     const mapped = mapColumns(rows[i]);
@@ -177,12 +179,18 @@ export async function createImportBatch(params: {
       continue;
     }
 
-    const match = await matchProduct({
+    let match = await matchProduct({
       name: mapped.productName,
       ean: mapped.ean,
       sku: mapped.sku,
       supplierId: params.supplierId,
     });
+    if (newProductsExpected && match.productId && match.method.startsWith("Name")) {
+      const matchedName = match.candidates.find((c) => c.productId === match.productId)?.name ?? "";
+      if (matchedName.trim().toLowerCase() !== (mapped.productName ?? "").trim().toLowerCase()) {
+        match = { ...match, productId: null };
+      }
+    }
     // Gesamt-Confidence: Produktmatch + Vollständigkeit der Pflichtfelder
     const qty = parseQty(mapped.qty);
     const price = parseMoneyToCents(mapped.unitPrice) ?? parseMoneyToCents(mapped.totalPrice);
@@ -190,9 +198,8 @@ export async function createImportBatch(params: {
     if (match.productId) {
       confidence = match.confidence;
     } else if (newProductsExpected && mapped.productName) {
-      // Produkt-/Anfangsbestand-Import: kein Treffer = Neuanlage (erwartet).
-      // Gibt es ähnliche Kandidaten, zur Sicherheit manuell prüfen lassen.
-      confidence = match.candidates.length > 0 ? 75 : 90;
+      // Kein exakt gleicher Name = Neuanlage (erwartet).
+      confidence = 90;
     } else {
       confidence = Math.min(match.confidence, 40);
     }

@@ -429,12 +429,12 @@ async function acceptSingleItem(
       ? `Produkt „${product.name}“ verknüpft`
       : `Produkt „${product.name}“ angelegt`;
   } else if (batch.kind === "SUPPLIER_INVOICE" || batch.kind === "PURCHASE_ORDER") {
-    if (!params.productId) throw new AppError("Bitte zuerst ein Produkt zuordnen.");
+    if (!params.productId && batch.kind !== "PURCHASE_ORDER") throw new AppError("Bitte zuerst ein Produkt zuordnen.");
     const qty = params.qty ?? 0;
     if (qty <= 0) throw new AppError("Bitte eine gültige Menge angeben.");
     const unitPriceCents = params.unitPriceCents ?? 0;
     if (unitPriceCents < 0) throw new AppError("Ungültiger Preis.");
-    const product = await tx.product.findUniqueOrThrow({ where: { id: params.productId } });
+    const product = await ensureProduct(tx, parsedData, params.productId);
     const { refType, refId, comment } = await acceptIntoDraftPo(tx, {
       batch,
       item,
@@ -599,7 +599,8 @@ export async function acceptAllConfidentAction(_prev: ActionState, formData: For
     // Bei Alt-Datenübernahmen (Kunden/Lieferanten/Produkte/Anfangsbestand) ist
     // Neuanlage ohne Produktzuordnung der Normalfall – sonst Zuordnung Pflicht.
     const contactKind = batch.kind === "CUSTOMERS" || batch.kind === "SUPPLIERS";
-    const allowsNewProducts = contactKind || batch.kind === "PRODUCTS" || batch.kind === "OPENING_STOCK";
+    const allowsNewProducts =
+      contactKind || ["PRODUCTS", "OPENING_STOCK", "PURCHASE_ORDER"].includes(batch.kind);
     const items = await db.importItem.findMany({
       where: {
         batchId,

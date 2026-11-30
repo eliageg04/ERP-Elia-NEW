@@ -63,7 +63,7 @@ export function ItemReviewForm({
     );
   }
 
-  const allowsNewProduct = kind === "PRODUCTS" || kind === "OPENING_STOCK";
+  const allowsNewProduct = kind === "PRODUCTS" || kind === "OPENING_STOCK" || kind === "PURCHASE_ORDER";
   const showQtyPrice = kind !== "PRODUCTS";
   const candidateIds = new Set(candidates.map((c) => c.productId));
   return (
