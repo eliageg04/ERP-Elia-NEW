@@ -1,21 +1,81 @@
 "use server";
 
+import { db } from "../db";
 import { requireRole } from "../auth";
 import { AppError } from "../errors";
-import { syncLexwarePurchaseInvoices } from "../services/lexware";
-import { runAction } from "./helpers";
+import { writeAudit } from "../audit";
+import { runLexwareSync, resolveDoc, setSyncSince, type LineAnswer } from "../services/lexware-autopilot";
+import { parseMoneyToCents } from "../services/importing";
+import { runAction, str } from "./helpers";
 import type { ActionState } from "@/components/form";
 
 export async function syncLexwareAction(_prev: ActionState, _formData: FormData): Promise<ActionState> {
   return runAction(async () => {
     const user = await requireRole("STAFF");
-    const result = await syncLexwarePurchaseInvoices(user.id);
-    if (result.imported === 0) {
-      // Einziger Rückkanal für eine Meldung – informativ, kein echter Fehler
-      throw new AppError(
-        `Keine neuen Belege gefunden. ${result.skipped} von ${result.totalSeen} Belegen waren bereits importiert.`
-      );
+    const r = await runLexwareSync(user.id);
+    if (r.notes.length > 0) throw new AppError(r.notes.join(" "));
+  });
+}
+
+export async function saveSyncSinceAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireRole("ADMIN");
+    const date = str(formData, "since");
+    await setSyncSince(date);
+    await writeAudit({ userId: user.id, entityType: "SETTING", entityId: "lexwareSince", action: "UPDATE", comment: `Lexware-Abgleich ab ${date}` });
+  });
+}
+
+export async function resolveLexwareDocAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireRole("STAFF");
+    const docId = str(formData, "docId");
+    const lineIds = formData.getAll("lineId").map(String);
+    const answers: LineAnswer[] = lineIds.map((lineId) => {
+      const product = String(formData.get(`product:${lineId}`) ?? "");
+      const newName = String(formData.get(`newName:${lineId}`) ?? "").trim();
+      const cases = Number(String(formData.get(`cases:${lineId}`) ?? "").replace(",", "."));
+      return {
+        lineId,
+        decision: String(formData.get(`decision:${lineId}`) ?? ""),
+        productId: product && product !== "__new__" ? product : null,
+        newProductName: newName || null,
+        caseQty: Number.isFinite(cases) && cases > 0 ? Math.round(cases) : null,
+        caseNetCents: parseMoneyToCents(String(formData.get(`price:${lineId}`) ?? "")),
+      };
+    });
+    await resolveDoc(docId, answers, user.id);
+  });
+}
+
+export async function ignoreLexwareDocAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireRole("STAFF");
+    const docId = str(formData, "docId");
+    const doc = await db.lexwareDoc.update({
+      where: { id: docId },
+      data: { status: "SKIPPED", resolvedAt: new Date(), note: "Ignoriert" },
+    });
+    await writeAudit({ userId: user.id, entityType: "LEXWARE_DOC", entityId: docId, action: "UPDATE", comment: `Lexware-Beleg ${doc.number ?? ""} ignoriert` });
+  });
+}
+
+/** Beleg verwerfen, damit der nächste Abgleich ihn neu einliest (z. B. nach Lesefehler). */
+export async function retryLexwareDocAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireRole("STAFF");
+    const docId = str(formData, "docId");
+    const doc = await db.lexwareDoc.findUniqueOrThrow({ where: { id: docId }, include: { lines: true } });
+    if (doc.lines.some((l) => l.status !== "OPEN")) {
+      throw new AppError("Dieser Beleg ist schon teilweise gebucht und kann nicht neu eingelesen werden.");
     }
-    return { redirect: "/imports" };
+    await db.lexwareDoc.delete({ where: { id: docId } });
+  });
+}
+
+export async function deleteAliasAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireRole("STAFF");
+    await db.productAlias.delete({ where: { id: str(formData, "aliasId") } });
   });
 }

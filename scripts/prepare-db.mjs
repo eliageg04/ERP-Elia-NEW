@@ -46,4 +46,6 @@ if (isPostgres) {
   console.log("Datenbank-Modus: SQLite (lokal)");
   if (!existsSync(".env")) run("node scripts/setup.mjs");
   run("npx prisma generate");
+  // Neue Tabellen/Felder nach einem Update anlegen (ohne --accept-data-loss: bricht bei riskanten Änderungen ab)
+  run("npx prisma db push --skip-generate");
 }

@@ -13,6 +13,7 @@ import {
   ClipboardList,
   Truck,
   Inbox,
+  RefreshCw,
   Settings,
   ScrollText,
   Building2,
@@ -41,6 +42,7 @@ const NAV: NavGroup[] = [
     items: [
       { href: "/products", label: "Produkte", icon: Package },
       { href: "/inventory", label: "Bestand", icon: Boxes },
+      { href: "/lexware", label: "Lexware-Abgleich", icon: RefreshCw },
     ],
   },
   {

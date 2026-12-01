@@ -1,10 +1,8 @@
 import Link from "next/link";
 import { db } from "@/server/db";
-import { PageHeader, Table, THead, Th, Td, Tr, StatusBadge, EmptyState } from "@/components/ui";
-import { ActionButton } from "@/components/form";
+import { PageHeader, Table, THead, Th, Td, Tr, StatusBadge, EmptyState, LinkButton } from "@/components/ui";
 import { formatDateTime } from "@/lib/format";
 import { label } from "@/lib/constants";
-import { syncLexwareAction } from "@/server/actions/lexware";
 import { UploadForm } from "./upload-form";
 
 export const dynamic = "force-dynamic";
@@ -41,9 +39,9 @@ export default async function ImportsPage() {
         subtitle="Automatisch importierte Daten landen zuerst in der Inbox – nichts wird ungeprüft übernommen."
         actions={
           lexware?.enabled ? (
-            <ActionButton action={syncLexwareAction} variant="primary" size="md">
-              Aus Lexware abrufen
-            </ActionButton>
+            <LinkButton href="/lexware" variant="primary">
+              Lexware-Abgleich
+            </LinkButton>
           ) : undefined
         }
       />

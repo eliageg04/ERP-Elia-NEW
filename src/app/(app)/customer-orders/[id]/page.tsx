@@ -496,7 +496,7 @@ export default async function CustomerOrderDetailPage({
               <DL>
                 <DT>Umsatz (versendete Menge)</DT>
                 <DD className="tnum">{formatEur(shippedRevenueCents)}</DD>
-                <DT>Einkaufskosten (COGS, FIFO)</DT>
+                <DT>Einkaufskosten (teuerste Charge zuerst)</DT>
                 <DD className="tnum">{formatEur(shippedCogsCents)}</DD>
                 <DT>Gewinn</DT>
                 <DD className="tnum font-medium">

@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod/v4";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { db } from "../db";
 import { AppError } from "../errors";
 
@@ -24,7 +24,10 @@ const InvoiceSchema = z.object({
         sku: z.string().nullable().describe("Artikelnummer des Lieferanten, falls angegeben"),
         quantity: z.number().describe("Menge"),
         unit: z.string().nullable().describe("Einheit wie angegeben, z.B. Stück, Display, Case"),
-        unitPrice: z.number().nullable().describe("Einzelpreis (netto bevorzugt)"),
+        unitPrice: z
+          .number()
+          .nullable()
+          .describe("Einzelpreis NETTO ohne Umsatzsteuer. Zeigt die Rechnung nur Bruttopreise, auf netto umrechnen."),
         totalPrice: z.number().nullable().describe("Zeilensumme"),
       })
     )
@@ -50,7 +53,7 @@ export async function getAiApiKey(): Promise<string | null> {
   return process.env.ANTHROPIC_API_KEY ?? null;
 }
 
-export async function extractInvoiceFromPdf(pdf: Buffer): Promise<ExtractedInvoice> {
+export async function extractInvoiceFromPdf(pdf: Buffer, mediaType = "application/pdf"): Promise<ExtractedInvoice> {
   const apiKey = await getAiApiKey();
   if (!apiKey) {
     throw new AppError(
@@ -61,24 +64,25 @@ export async function extractInvoiceFromPdf(pdf: Buffer): Promise<ExtractedInvoi
   }
   const client = new Anthropic({ apiKey, timeout: 55_000, maxRetries: 1 });
 
+  const imageTypes = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
+  const imageType = imageTypes.find((t) => t === mediaType);
+  const source: Anthropic.Beta.BetaContentBlockParam = imageType
+    ? { type: "image", source: { type: "base64", media_type: imageType, data: pdf.toString("base64") } }
+    : { type: "document", source: { type: "base64", media_type: "application/pdf", data: pdf.toString("base64") } };
+
   let response;
   try {
-    response = await client.messages.parse({
-      model: "claude-opus-5",
+    response = await client.beta.messages.parse({
+      model: "claude-opus-5-5",
       max_tokens: 16000,
-      output_config: { format: zodOutputFormat(InvoiceSchema) },
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { format: betaZodOutputFormat(InvoiceSchema) },
       messages: [
         {
           role: "user",
           content: [
-            {
-              type: "document",
-              source: {
-                type: "base64",
-                media_type: "application/pdf",
-                data: pdf.toString("base64"),
-              },
-            },
+            source,
             {
               type: "text",
               text:
@@ -86,6 +90,7 @@ export async function extractInvoiceFromPdf(pdf: Buffer): Promise<ExtractedInvoi
                 "Übernimm Artikelbezeichnungen exakt wie gedruckt. " +
                 "Versand-, Zoll- und Gebührenzeilen gehören NICHT in items, " +
                 "sondern in shippingCost bzw. bleiben unberücksichtigt. " +
+                "Einzelpreise immer netto (ohne Umsatzsteuer). " +
                 "Beträge als Dezimalzahlen in der Rechnungswährung. " +
                 "Nicht erkennbare Felder auf null setzen – nichts erfinden.",
             },

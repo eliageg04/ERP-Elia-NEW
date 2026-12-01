@@ -293,6 +293,9 @@ export async function resetAllDataAction(_prev: ActionState, formData: FormData)
         await tx.unitConversion.deleteMany();
         await tx.note.deleteMany();
         await tx.activityEvent.deleteMany();
+        await tx.lexwareLine.deleteMany();
+        await tx.lexwareDoc.deleteMany();
+        await tx.productAlias.deleteMany();
         await tx.product.deleteMany();
       },
       { timeout: 60_000 }

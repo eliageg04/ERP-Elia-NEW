@@ -237,8 +237,8 @@ describe("Reservierung", () => {
   });
 });
 
-describe("Kundenversand, FIFO & Marge", () => {
-  it("kompletter Fluss: FIFO-COGS über zwei Chargen mit unterschiedlichen Preisen", async () => {
+describe("Kundenversand, teuerste Charge zuerst & Marge", () => {
+  it("kompletter Fluss: COGS über zwei Chargen – die teurere wird zuerst verbraucht", async () => {
     const f = await fixtures();
     // Charge 1: 10 Stück à 90 € — Charge 2: 10 Stück à 100 €
     const first = await createPo(f, { qty: 10, priceCents: 9000 });
@@ -255,24 +255,24 @@ describe("Kundenversand, FIFO & Marge", () => {
       markShipped: true,
     });
 
-    // FIFO: 10 × 90 € + 5 × 100 € = 1.400 €
+    // Teuerste zuerst: 10 × 100 € + 5 × 90 € = 1.450 €
     const shipItem = await db.customerShipmentItem.findFirstOrThrow({ where: { orderLineId: coLine.id } });
-    expect(shipItem.cogsEurCents).toBe(10 * 9000 + 5 * 10000);
+    expect(shipItem.cogsEurCents).toBe(10 * 10000 + 5 * 9000);
 
-    // Bestand: 20 − 15 = 5; Charge 1 leer, Charge 2 hat 5 übrig
+    // Bestand: 20 − 15 = 5; Charge 2 (100 €) leer, Charge 1 (90 €) hat 5 übrig
     const stock = await getStock(f.product.id);
     expect(stock).toEqual({ onHand: 5, reserved: 0, available: 5 });
     const lots = await db.purchaseLot.findMany({ where: { productId: f.product.id }, orderBy: { receivedAt: "asc" } });
-    expect(lots[0].qtyRemaining).toBe(0);
-    expect(lots[1].qtyRemaining).toBe(5);
+    expect(lots[0].qtyRemaining).toBe(5);
+    expect(lots[1].qtyRemaining).toBe(0);
 
     // Nachvollziehbarkeit: LotConsumption dokumentiert die Herkunft
     const consumptions = await db.lotConsumption.findMany({ where: { customerShipmentItemId: shipItem.id } });
     expect(consumptions).toHaveLength(2);
 
-    // Marge: Umsatz 1.800 €, COGS 1.400 € → Gewinn 400 €
+    // Marge: Umsatz 1.800 €, COGS 1.450 € → Gewinn 350 €
     const revenue = 15 * 12000;
-    expect(revenue - shipItem.cogsEurCents).toBe(40000);
+    expect(revenue - shipItem.cogsEurCents).toBe(35000);
   });
 
   it("verweigert Versand ohne ausreichende Reservierung", async () => {

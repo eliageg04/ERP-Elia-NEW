@@ -168,10 +168,10 @@ export async function postOutbound(
     },
   });
 
-  // FIFO: älteste Chargen zuerst verbrauchen
+  // Teuerste Chargen zuerst verbrauchen (bei gleichem Preis die ältere)
   const lots = await tx.purchaseLot.findMany({
     where: { productId: params.productId, qtyRemaining: { gt: 0 } },
-    orderBy: { receivedAt: "asc" },
+    orderBy: [{ landedUnitCostEurCents: "desc" }, { receivedAt: "asc" }],
   });
 
   let remaining = params.qty;

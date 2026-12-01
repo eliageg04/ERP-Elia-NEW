@@ -151,7 +151,7 @@ export default async function ReportsPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Margen & Reports" subtitle="Auswertungen auf Basis tatsächlich versendeter Ware (eingefrorene FIFO-Einkaufskosten)" />
+      <PageHeader title="Margen & Reports" subtitle="Auswertungen auf Basis tatsächlich versendeter Ware (eingefrorene Einkaufskosten, teuerste Charge zuerst)" />
 
       {guv && (
         <Card
@@ -167,7 +167,7 @@ export default async function ReportsPage({
           </div>
           <p className="mt-3 text-xs text-ink-tertiary">
             Hinweis: Der Wareneinkauf zählt hier auch Ware, die noch im Lager liegt – der echte Deckungsbeitrag
-            pro Verkauf steht in den Auswertungen unten (FIFO-basiert).
+            pro Verkauf steht in den Auswertungen unten (teuerste Charge zuerst).
           </p>
           <VorlaeufigesErgebnisForm
             umsatzCents={guv.umsatzCents}

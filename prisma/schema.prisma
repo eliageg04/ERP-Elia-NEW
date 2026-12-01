@@ -709,3 +709,59 @@ model ExchangeRate {
 
   @@unique([currency, validOn])
 }
+
+// ---------- Lexware-Autopilot ----------
+// Jede Lexware-Rechnung wird genau einmal übernommen. Was eindeutig ist,
+// bucht das ERP selbst; alles andere wird als Frage angezeigt.
+
+model LexwareDoc {
+  id          String    @id @default(cuid())
+  lexwareId   String    @unique
+  kind        String // SALE (Verkaufsrechnung) | PURCHASE (Eingangsrechnung)
+  number      String?
+  date        DateTime?
+  contactName String?
+  totalCents  Int       @default(0)
+  paid        Boolean   @default(false)
+  status      String    @default("OPEN") // OPEN (Frage offen) | DONE | SKIPPED
+  note        String?
+  createdAt   DateTime  @default(now())
+  resolvedAt  DateTime?
+
+  lines LexwareLine[]
+
+  @@index([status])
+  @@index([kind])
+}
+
+model LexwareLine {
+  id           String     @id @default(cuid())
+  docId        String
+  doc          LexwareDoc @relation(fields: [docId], references: [id], onDelete: Cascade)
+  position     Int
+  name         String // Bezeichnung wie auf der Rechnung
+  qty          Float // Menge wie auf der Rechnung (Boxen oder Cases)
+  unit         String?
+  unitNetCents Int? // Netto-Einzelpreis je Rechnungs-Einheit
+  productId    String? // Vorschlag bzw. Ergebnis
+  caseQty      Int? // Menge in ERP-Einheiten (Cases)
+  caseNetCents Int? // Netto je Case
+  decision     String? // STOCK | PREORDER | PASSTHROUGH | FROM_STOCK | IGNORE
+  status       String     @default("OPEN") // OPEN | AUTO | DONE
+  question     String?
+  result       String? // Kurzbeschreibung der Buchung
+
+  @@index([docId])
+}
+
+// Gelernte Zuordnung: Rechnungs-Bezeichnung → ERP-Produkt (oder Durchläufer)
+model ProductAlias {
+  id           String   @id @default(cuid())
+  alias        String   @unique // normalisierte Bezeichnung
+  label        String // Original-Bezeichnung (Anzeige)
+  productId    String?
+  passthrough  Boolean  @default(false)
+  unitsPerCase Int? // wie viele Rechnungs-Einheiten (z. B. Boxen) ein Case sind
+  lastDecision String? // zuletzt gewählte Option bei Eingangsrechnungen
+  updatedAt    DateTime @updatedAt
+}

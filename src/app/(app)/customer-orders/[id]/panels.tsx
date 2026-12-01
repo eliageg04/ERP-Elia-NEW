@@ -270,7 +270,7 @@ export function CreateCustomerShipmentForm({
         </label>
       </div>
       <p className="text-xs text-ink-tertiary">
-        Beim Buchen als „versendet“ wird der Bestand per FIFO ausgebucht und die Einkaufskosten
+        Beim Buchen als „versendet“ wird der Bestand ausgebucht (teuerste Charge zuerst) und die Einkaufskosten
         (COGS) werden eingefroren. Ohne Häkchen wird die Sendung nur vorbereitet – die Ware bleibt
         reserviert.
       </p>

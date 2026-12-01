@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { getDashboardData } from "@/server/services/dashboard";
 import { computeWarnings } from "@/server/services/warnings";
+import { maybeAutoSync } from "@/server/services/lexware-autopilot";
+import { db } from "@/server/db";
 import { Card, StatCard, Badge } from "@/components/ui";
 import { formatEur, formatPercent } from "@/lib/money";
 import { formatDate, formatNumber } from "@/lib/format";
@@ -9,17 +11,26 @@ import { AlertTriangle, ArrowRight } from "lucide-react";
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
-  const [data, warnings] = await Promise.all([getDashboardData(), computeWarnings()]);
+  await maybeAutoSync();
+  const [data, warnings, lexwareOpen] = await Promise.all([
+    getDashboardData(),
+    computeWarnings(),
+    db.lexwareDoc.count({ where: { status: "OPEN" } }),
+  ]);
+  const todos =
+    lexwareOpen > 0
+      ? [{ label: "Fragen aus Lexware beantworten", count: lexwareOpen, href: "/lexware" }, ...data.todos]
+      : data.todos;
 
   return (
     <div className="flex flex-col gap-6">
       {/* Was muss ich heute tun? */}
       <Card title="Heute zu erledigen">
-        {data.todos.length === 0 ? (
+        {todos.length === 0 ? (
           <p className="text-sm text-ink-tertiary">Nichts Dringendes – alles im grünen Bereich.</p>
         ) : (
           <ul className="flex flex-col divide-y divide-border">
-            {data.todos.map((todo) => (
+            {todos.map((todo) => (
               <li key={todo.href + todo.label}>
                 <Link
                   href={todo.href}

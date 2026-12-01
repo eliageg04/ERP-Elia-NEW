@@ -259,7 +259,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
           </Card>
 
           {/* Bestand nach Chargen: Von welchem Einkauf stammt der heutige Bestand? */}
-          <Card title="Aktueller Bestand nach Chargen (FIFO)">
+          <Card title="Aktueller Bestand nach Chargen (teuerste geht zuerst raus)">
             {lots.length === 0 ? (
               <p className="text-sm text-ink-tertiary">Kein Bestand vorhanden.</p>
             ) : (
