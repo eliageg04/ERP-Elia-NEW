@@ -29,4 +29,10 @@ Danach eine kurze Buchungsliste ausgeben: Produkt | Menge (z. B. −2) | Begrün
 - Das ERP läuft lokal auf Elias Mac mini (http://localhost:3999). Aus der Cloud kein Zugriff → Elia bucht selbst, Claude liefert die fertige Liste.
 
 ## Stand letzter Abgleich
-30.11.2026 – Verkäufe bis RE1054, Einkäufe bis Atlantic INV-DE-169 (30.11.).
+01.12.2026, 16:30 – Verkäufe bis RE1057, Einkäufe bis Darizard DZ9-26171 (alle bis 01.12. 16:07 eingebucht).
+Automatischer Check: täglich 12:47 und 20:47 (Europe/Berlin), Ergebnis im Chat.
+
+## Wissen zu Lieferanten
+- Soccer Cards United Ltd = Atlantic Collectibles (Rechnungsnummern „-AC“), Irland, ohne USt.
+- Tabak → seit Juni VT Breaks GmbH.
+- Einkaufsbelege in Lexware enthalten keine Positionen → immer das PDF lesen (bei Scans als Bild).
