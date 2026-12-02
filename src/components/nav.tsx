@@ -9,6 +9,7 @@ import {
   ShoppingCart,
   Boxes,
   Users,
+  Send,
   RefreshCw,
   Settings,
   Building2,
@@ -30,6 +31,7 @@ const NAV: NavGroup[] = [
       { href: "/inventory", label: "Bestand", icon: Boxes },
       { href: "/purchase-orders", label: "Vorbestellungen", icon: ShoppingCart },
       { href: "/lexware", label: "Lexware-Abgleich", icon: RefreshCw },
+      { href: "/ausfuhr", label: "Ausfuhr (Zoll24)", icon: Send },
     ],
   },
   {
