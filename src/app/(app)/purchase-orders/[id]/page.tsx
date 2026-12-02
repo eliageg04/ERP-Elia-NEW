@@ -2,10 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/server/db";
 import { getPoLineStats } from "@/server/services/purchasing";
-import { PageHeader, Card, StatCard, DL, DT, DD, Table, THead, Th, Td, Tr, Badge, QtyProgress } from "@/components/ui";
+import { PageHeader, Card, StatCard, DL, DT, DD, Badge } from "@/components/ui";
 import { ActionButton } from "@/components/form";
 import { NotesPanel } from "@/components/notes";
-import { HistoryPanel } from "@/components/history";
 import { formatEur, formatMoney, toEurCents } from "@/lib/money";
 import { formatDate, formatNumber } from "@/lib/format";
 import {
@@ -71,7 +70,6 @@ export default async function PurchaseOrderDetailPage({ params }: { params: Prom
             <Link href={`/suppliers/${po.supplierId}`} className="font-medium hover:text-accent">
               {po.supplier.name}
             </Link>
-            {po.supplierOrderNumber && <span className="text-xs text-ink-tertiary">· {po.orderNumber}</span>}
             {isCancelled ? (
               <Badge tone="red">Storniert</Badge>
             ) : open === 0 && ordered > 0 ? (
@@ -125,62 +123,46 @@ export default async function PurchaseOrderDetailPage({ params }: { params: Prom
             {po.lines.length === 0 ? (
               <p className="text-sm text-ink-tertiary">Noch keine Positionen.</p>
             ) : (
-              <Table className="border-0">
-                <THead>
-                  <tr>
-                    <Th>Produkt</Th>
-                    <Th align="right">Menge</Th>
-                    <Th>Angekommen</Th>
-                    <Th align="right">EK netto</Th>
-                    <Th align="right">Summe</Th>
-                    <Th align="right"></Th>
-                  </tr>
-                </THead>
-                <tbody>
-                  {po.lines.map((l) => {
-                    const s = statsByLine.get(l.id);
-                    const lineArrived = s?.arrived ?? 0;
-                    const lineOpen = Math.max(0, l.qtyOrdered - lineArrived);
-                    return (
-                      <Tr key={l.id}>
-                        <Td>
-                          <Link href={`/products/${l.productId}`} className="font-medium hover:text-accent">
-                            {l.product.name}
-                          </Link>
-                        </Td>
-                        <Td align="right" className="font-medium">
-                          {formatNumber(l.qtyOrdered)}
-                        </Td>
-                        <Td>
-                          <QtyProgress value={lineArrived} total={l.qtyOrdered} />
-                        </Td>
-                        <Td align="right">{formatMoney(l.unitPriceCents, po.currency)}</Td>
-                        <Td align="right" className="font-medium">
-                          {formatMoney(l.lineTotalCents, po.currency)}
-                        </Td>
-                        <Td align="right">
-                          <div className="flex flex-wrap items-center justify-end gap-1">
-                            {editable && <PoLineArrival lineId={l.id} open={lineOpen} ordered={l.qtyOrdered} />}
-                            {editable && (
-                              <PoLineEditor
-                                line={{
-                                  id: l.id,
-                                  enteredQty: l.enteredQty,
-                                  unitFactor: l.unitFactor,
-                                  unitPriceCents: l.unitPriceCents,
-                                  discountCents: l.discountCents,
-                                  unitName: l.enteredUnit.name,
-                                }}
-                                canDelete={l._count.shipmentItems === 0 && l._count.receiptItems === 0}
-                              />
-                            )}
-                          </div>
-                        </Td>
-                      </Tr>
-                    );
-                  })}
-                </tbody>
-              </Table>
+              <ul className="flex flex-col divide-y divide-border">
+                {po.lines.map((l) => {
+                  const s = statsByLine.get(l.id);
+                  const lineArrived = s?.arrived ?? 0;
+                  const lineOpen = Math.max(0, l.qtyOrdered - lineArrived);
+                  return (
+                    <li key={l.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 text-sm">
+                      <div className="min-w-[12rem] flex-1">
+                        <Link href={`/products/${l.productId}`} className="font-medium hover:text-accent">
+                          {formatNumber(l.qtyOrdered)} × {l.product.name}
+                        </Link>
+                        <span className="block text-xs text-ink-tertiary">
+                          à {formatMoney(l.unitPriceCents, po.currency)} = {formatMoney(l.lineTotalCents, po.currency)}
+                          {lineArrived > 0 && lineOpen > 0 && ` · ${formatNumber(lineArrived)} da, ${formatNumber(lineOpen)} offen`}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {editable ? (
+                          <PoLineArrival lineId={l.id} open={lineOpen} ordered={l.qtyOrdered} />
+                        ) : (
+                          lineOpen === 0 && <span className="text-xs font-medium text-ok">✓ angekommen</span>
+                        )}
+                        {editable && (
+                          <PoLineEditor
+                            line={{
+                              id: l.id,
+                              enteredQty: l.enteredQty,
+                              unitFactor: l.unitFactor,
+                              unitPriceCents: l.unitPriceCents,
+                              discountCents: l.discountCents,
+                              unitName: l.enteredUnit.name,
+                            }}
+                            canDelete={l._count.shipmentItems === 0 && l._count.receiptItems === 0}
+                          />
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
             {editable && (
               <details className="mt-4 border-t border-border pt-3">
@@ -254,7 +236,6 @@ export default async function PurchaseOrderDetailPage({ params }: { params: Prom
             )}
           </Card>
 
-          <HistoryPanel entityType="PURCHASE_ORDER" entityId={id} />
         </div>
       </div>
     </div>

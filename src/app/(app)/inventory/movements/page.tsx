@@ -1,22 +1,15 @@
 import Link from "next/link";
 import { db } from "@/server/db";
 import type { Prisma } from "@prisma/client";
-import { PageHeader, Table, THead, Th, Td, Tr, Badge, LinkButton, EmptyState } from "@/components/ui";
-import { INVENTORY_TX_TYPES, label } from "@/lib/constants";
+import { PageHeader, Table, THead, Th, Td, Tr, LinkButton, EmptyState } from "@/components/ui";
+import { INVENTORY_TX_TYPES } from "@/lib/constants";
 import { formatDateTime, formatNumber } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Bewegungen" };
+export const metadata = { title: "Verlauf" };
 
 const PAGE_SIZE = 50;
 
-// Anzeige-Labels für Referenztypen im Ledger (refType ist Freitext im Schema)
-const REF_TYPE_LABELS: Record<string, string> = {
-  GOODS_RECEIPT: "Wareneingang",
-  CUSTOMER_SHIPMENT: "Kundenversand",
-  MANUAL: "Manuell",
-  IMPORT: "Import",
-};
 
 export default async function MovementsPage({
   searchParams,
@@ -106,25 +99,12 @@ export default async function MovementsPage({
   return (
     <div>
       <PageHeader
-        title="Bewegungen"
-        subtitle="Der Bestand ist die Summe aller Bewegungen (Ledger-Prinzip): Jede Zeile ist ein Zugang (+) oder Abgang (−) – es gibt kein separat gepflegtes Bestandsfeld."
-        actions={<LinkButton href="/inventory">Zum Bestand</LinkButton>}
+        title="Verlauf"
+        subtitle="Alle Zu- und Abgänge im Lager, neueste zuerst."
       />
 
       {/* Filter */}
       <form method="get" className="mb-4 flex flex-wrap items-center gap-2">
-        <select
-          name="type"
-          defaultValue={type}
-          className="rounded-md border border-border-strong bg-surface px-2 py-1.5 text-sm"
-        >
-          <option value="">Alle Typen</option>
-          {INVENTORY_TX_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {label(t)}
-            </option>
-          ))}
-        </select>
         <input
           type="search"
           name="q"
@@ -154,12 +134,10 @@ export default async function MovementsPage({
         <Table>
           <THead>
             <tr>
-              <Th>Datum / Uhrzeit</Th>
+              <Th>Datum</Th>
               <Th>Produkt</Th>
-              <Th>Typ</Th>
               <Th align="right">Menge</Th>
-              <Th>Referenz</Th>
-              <Th>Notiz</Th>
+              <Th>Was</Th>
             </tr>
           </THead>
           <tbody>
@@ -172,31 +150,19 @@ export default async function MovementsPage({
                     <Link href={`/products/${t.productId}`} className="font-medium hover:text-accent">
                       {t.product.name}
                     </Link>
-                    <span className="block text-xs text-ink-tertiary">{t.product.sku}</span>
                   </Td>
-                  <Td>
-                    <Badge tone={t.qty > 0 ? "green" : "neutral"}>{label(t.type)}</Badge>
-                  </Td>
-                  <Td align="right" className={t.qty > 0 ? "text-ok font-medium" : "font-medium"}>
+                  <Td align="right" className={t.qty > 0 ? "font-semibold text-ok" : "font-semibold text-danger"}>
                     {t.qty > 0 ? `+${formatNumber(t.qty)}` : formatNumber(t.qty)}
                   </Td>
-                  <Td>
+                  <Td className="text-ink-secondary">
                     {ref ? (
                       <Link href={ref.href} className="hover:text-accent">
-                        {ref.text}
+                        Lieferung angekommen · {ref.text.split(" · ").pop()}
                       </Link>
-                    ) : t.refType ? (
-                      <>
-                        <span className="text-ink-secondary">{REF_TYPE_LABELS[t.refType] ?? t.refType}</span>
-                        {t.refId && (
-                          <span className="block font-mono text-xs text-ink-tertiary">{t.refId}</span>
-                        )}
-                      </>
                     ) : (
-                      "–"
+                      t.note ?? (t.qty > 0 ? "Zugang" : "Abgang")
                     )}
                   </Td>
-                  <Td className="max-w-[300px] truncate text-ink-secondary">{t.note ?? "–"}</Td>
                 </Tr>
               );
             })}
