@@ -27,6 +27,7 @@ function supplierFields(formData: FormData) {
     currency,
     paymentTerms: optStr(formData, "paymentTerms"),
     customerNumber: optStr(formData, "customerNumber"),
+    aliases: optStr(formData, "aliases"),
   };
 }
 

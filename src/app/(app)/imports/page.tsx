@@ -4,6 +4,8 @@ import { PageHeader, Table, THead, Th, Td, Tr, StatusBadge, EmptyState, LinkButt
 import { formatDateTime } from "@/lib/format";
 import { label } from "@/lib/constants";
 import { UploadForm } from "./upload-form";
+import { ActionButton } from "@/components/form";
+import { discardAllPendingImportsAction } from "@/server/actions/imports";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // KI-Analyse von PDF-Rechnungen braucht Zeit
@@ -38,11 +40,23 @@ export default async function ImportsPage() {
         title="Import"
         subtitle="Automatisch importierte Daten landen zuerst in der Inbox – nichts wird ungeprüft übernommen."
         actions={
-          lexware?.enabled ? (
-            <LinkButton href="/lexware" variant="primary">
-              Lexware-Abgleich
-            </LinkButton>
-          ) : undefined
+          <div className="flex flex-wrap gap-2">
+            {batches.some((b) => b.status === "REVIEW") && (
+              <ActionButton
+                action={discardAllPendingImportsAction}
+                variant="danger"
+                size="md"
+                confirmMessage="Alle offenen Importe verwerfen? Es wird nichts gebucht."
+              >
+                Alle offenen verwerfen
+              </ActionButton>
+            )}
+            {lexware?.enabled && (
+              <LinkButton href="/lexware" variant="primary">
+                Lexware-Abgleich
+              </LinkButton>
+            )}
+          </div>
         }
       />
 

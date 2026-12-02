@@ -18,7 +18,7 @@ import { formatEur, toEurCents, weightedAverageCents } from "@/lib/money";
 import { formatDate, formatNumber } from "@/lib/format";
 import { label } from "@/lib/constants";
 import { PoUploadForm } from "./po-upload-form";
-import { PoTrackingForm, PoDeliveredButton, PoPaidButton } from "./po-card-actions";
+import { PoDeliveredButton, PoPaidButton } from "./po-card-actions";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // KI-Analyse von PDF-Rechnungen braucht Zeit
@@ -44,7 +44,7 @@ export default async function PurchaseOrdersPage({
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Vorbestellungen"
-        subtitle="Bestellungen beim Großhändler – Tracking hinzufügen, Zustellung abhaken, fertig."
+        subtitle="Was du bei Großhändlern gekauft hast und was noch kommt. Ist Ware da: „Angekommen“ klicken – sie wandert ins Lager."
         actions={
           <LinkButton href="/purchase-orders/new" variant="primary">
             Neue Bestellung
@@ -79,34 +79,18 @@ export default async function PurchaseOrdersPage({
   );
 }
 
-// ---------- Vereinfachte Statusanzeige (Steps: Bestellt → Bezahlt → Versendet → Zugestellt) ----------
+// ---------- Vereinfachte Statusanzeige: Unterwegs → Teilweise da → Angekommen ----------
 
 function simpleStatus(
   status: string,
-  paid: boolean
+  ordered: number,
+  arrived: number
 ): { text: string; tone: "neutral" | "blue" | "amber" | "green" | "red" | "violet"; edge: string } {
-  switch (status) {
-    case "DRAFT":
-      return { text: "In Erfassung", tone: "neutral", edge: "#8a8a92" };
-    case "ORDERED":
-    case "CONFIRMED":
-      return paid
-        ? { text: "Bezahlt", tone: "green", edge: "#3ecf6c" }
-        : { text: "Bestellt", tone: "blue", edge: "#8ab4f8" };
-    case "PARTIALLY_SHIPPED":
-      return { text: "Teilweise versendet", tone: "amber", edge: "#dcb888" };
-    case "SHIPPED":
-      return { text: "Versendet", tone: "violet", edge: "#ab9df2" };
-    case "PARTIALLY_RECEIVED":
-      return { text: "Teilweise zugestellt", tone: "amber", edge: "#dcb888" };
-    case "RECEIVED":
-    case "COMPLETED":
-      return { text: "Zugestellt ✓", tone: "green", edge: "#9fd19a" };
-    case "CANCELLED":
-      return { text: "Storniert", tone: "red", edge: "#e29a92" };
-    default:
-      return { text: label(status), tone: "neutral", edge: "#8a8a92" };
-  }
+  if (status === "CANCELLED") return { text: "Storniert", tone: "red", edge: "#e29a92" };
+  if (status === "DRAFT") return { text: "In Erfassung", tone: "neutral", edge: "#8a8a92" };
+  if (ordered > 0 && arrived >= ordered) return { text: "Angekommen ✓", tone: "green", edge: "#9fd19a" };
+  if (arrived > 0) return { text: "Teilweise angekommen", tone: "amber", edge: "#dcb888" };
+  return { text: "Unterwegs", tone: "blue", edge: "#8ab4f8" };
 }
 
 // ---------- Ansicht: Bestellkarten ----------
@@ -126,10 +110,9 @@ async function PoCardList({
     include: {
       supplier: true,
       lines: { include: { product: true }, orderBy: { position: "asc" } },
-      shipments: { where: { status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" } },
     },
-    orderBy: { createdAt: "desc" },
-    take: 100,
+    orderBy: [{ orderedAt: "desc" }, { createdAt: "desc" }],
+    take: 200,
   });
 
   // Zeilen-Statistiken für alle Bestellungen in EINER Abfrage
@@ -143,6 +126,13 @@ async function PoCardList({
       arrived: stats.reduce((a, s) => a + s.arrived, 0),
     });
   }
+
+  // Offenes zuerst, Angekommenes danach
+  const isDone = (id: string) => {
+    const t = totalsByPo.get(id);
+    return !!t && t.ordered > 0 && t.arrived >= t.ordered;
+  };
+  pos.sort((a, b) => Number(isDone(a.id)) - Number(isDone(b.id)));
 
   return (
     <>
@@ -184,10 +174,8 @@ async function PoCardList({
             const totals = totalsByPo.get(po.id) ?? { ordered: 0, shipped: 0, arrived: 0 };
             const valueEur = po.lines.reduce((a, l) => a + toEurCents(l.lineTotalCents, po.fxRate), 0);
             const paid = Boolean(po.paidAt);
-            const st = simpleStatus(po.status, paid);
-            const fullyShipped = totals.ordered > 0 && totals.shipped >= totals.ordered;
+            const st = simpleStatus(po.status, totals.ordered, totals.arrived);
             const fullyArrived = totals.ordered > 0 && totals.arrived >= totals.ordered;
-            const tracked = po.shipments.filter((s) => s.trackingNumber);
             return (
               <details
                 key={po.id}
@@ -206,7 +194,7 @@ async function PoCardList({
                         {po.supplierOrderNumber ?? po.orderNumber}
                       </span>
                       <span className="block text-xs text-ink-tertiary">
-                        {po.supplierOrderNumber ? po.orderNumber : "ohne Ordernummer"}
+                        {po.supplierOrderNumber ? po.orderNumber : "Rechnungsnummer fehlt"}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
@@ -215,7 +203,7 @@ async function PoCardList({
                         <span className="font-medium">{po.supplier.name}</span>
                       </span>
                       <span>
-                        <span className="block text-xs text-ink-tertiary">Bestellt am</span>
+                        <span className="block text-xs text-ink-tertiary">Rechnung vom</span>
                         <span className="tnum">{formatDate(po.orderedAt)}</span>
                       </span>
                       <span>
@@ -226,9 +214,15 @@ async function PoCardList({
                         <span className="block text-xs text-ink-tertiary">Warenwert</span>
                         <span className="tnum font-medium">{formatEur(valueEur)}</span>
                       </span>
+                      {paid && <Badge tone="green">bezahlt</Badge>}
                       <Badge tone={st.tone}>{st.text}</Badge>
                     </div>
                   </div>
+                  {po.lines.length > 0 && (
+                    <p className="mt-1 text-xs text-ink-secondary">
+                      {po.lines.map((l) => `${formatNumber(l.qtyOrdered)} × ${l.product.name}`).join(" · ")}
+                    </p>
+                  )}
                 </summary>
                 <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
                   {/* Positionen */}
@@ -262,41 +256,14 @@ async function PoCardList({
                     </table>
                   </div>
 
-                  {/* Steps: Bezahlt → Tracking/Versendet → Zugestellt */}
                   {!fullyArrived && po.lines.length > 0 && (
-                    <div className="flex flex-col gap-3 rounded-lg bg-canvas/70 p-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <PoPaidButton poId={po.id} paid={paid} />
-                        {paid && po.paidAt && (
-                          <span className="text-xs text-ink-tertiary">bezahlt am {formatDate(po.paidAt)}</span>
-                        )}
-                      </div>
-                      {tracked.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-2 text-sm">
-                          <span className="text-xs font-medium uppercase tracking-wide text-ink-tertiary">
-                            Tracking
-                          </span>
-                          {tracked.map((s) => (
-                            <Badge key={s.id} tone="violet">
-                              {s.carrier ? `${label(s.carrier)} · ` : ""}
-                              {s.trackingNumber}
-                            </Badge>
-                          ))}
-                        </div>
-                      )}
-                      {!fullyShipped && <PoTrackingForm poId={po.id} />}
-                      {(totals.shipped > 0 || fullyShipped) && (
-                        <div>
-                          <PoDeliveredButton poId={po.id} />
-                        </div>
-                      )}
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg bg-canvas/70 p-3">
+                      <PoDeliveredButton poId={po.id} />
+                      <PoPaidButton poId={po.id} paid={paid} />
                     </div>
                   )}
                   {fullyArrived && (
-                    <p className="text-sm font-medium text-ok">
-                      ✓ Zugestellt und im Bestand eingebucht
-                      {po.shipments[0]?.arrivedAt ? ` (${formatDate(po.shipments[0].arrivedAt)})` : ""}.
-                    </p>
+                    <p className="text-sm font-medium text-ok">✓ Angekommen und im Lager.</p>
                   )}
 
                   <div>
@@ -304,7 +271,7 @@ async function PoCardList({
                       href={`/purchase-orders/${po.id}`}
                       className="text-sm font-medium text-ink-secondary hover:text-accent"
                     >
-                      Details öffnen (Positionen bearbeiten, Teillieferungen, Kosten) →
+                      Details & Notizen →
                     </Link>
                   </div>
                 </div>

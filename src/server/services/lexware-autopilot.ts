@@ -7,6 +7,7 @@ import { getLexwareConfig, listVouchers, getInvoice, getVoucher, getFile } from 
 import { extractInvoiceFromPdf, getAiApiKey } from "./pdf-extract";
 import { normalizeName, similarity, findOrCreateProduct } from "./matching";
 import { getStock, postInbound, postOutbound } from "./inventory";
+import { maybeRefreshLexwareStats } from "./lexware-stats";
 
 // ============================================================
 // Lexware-Autopilot: holt Verkaufs- und Eingangsrechnungen aus
@@ -126,9 +127,11 @@ export async function maybeAutoSync() {
   if (running || !(await getLexwareConfig())) return;
   const last = await getLastSync();
   if (last && Date.now() - new Date(last).getTime() < AUTO_SYNC_INTERVAL_MS) return;
-  runLexwareSync(null).catch(() => {
-    // Fehler stehen beim nächsten manuellen Abgleich auf der Seite
-  });
+  runLexwareSync(null)
+    .then(() => maybeRefreshLexwareStats())
+    .catch(() => {
+      // Fehler stehen beim nächsten manuellen Abgleich auf der Seite
+    });
 }
 
 async function doSync(userId: string | null): Promise<SyncResult> {
@@ -220,8 +223,31 @@ async function doSync(userId: string | null): Promise<SyncResult> {
       } catch (err) {
         note = `Beleg konnte nicht gelesen werden: ${err instanceof Error ? err.message : "unbekannter Fehler"}`;
       }
-      await db.lexwareDoc.create({ data: { ...base, status: "OPEN", note, lines: { create: lines } } });
+      const created = await db.lexwareDoc.create({
+        data: { ...base, status: "OPEN", note, lines: { create: lines } },
+        include: { lines: true },
+      });
       result.newPurchases++;
+      // Eindeutig schon vorbestellt (gleicher Lieferant + Produkt): ohne Rückfrage verknüpfen
+      if (!note && created.lines.length > 0 && created.lines.every((l) => l.decision === "EXISTING_PO" && l.productId)) {
+        try {
+          await resolveDoc(
+            created.id,
+            created.lines.map((l) => ({
+              lineId: l.id,
+              decision: "EXISTING_PO",
+              productId: l.productId,
+              newProductName: null,
+              caseQty: l.caseQty,
+              caseNetCents: l.caseNetCents,
+            })),
+            userId
+          );
+          result.autoBooked++;
+        } catch {
+          // bleibt als Frage stehen
+        }
+      }
     }
     if (missingAi > 0) {
       result.notes.push(
@@ -488,7 +514,38 @@ async function findOrCreateSupplier(tx: Prisma.TransactionClient, name: string) 
   return tx.supplier.create({ data: { code: await nextNumber("SUP", tx), name } });
 }
 
-export async function resolveDoc(docId: string, answers: LineAnswer[], userId: string) {
+/**
+ * Rechnung zu einer schon erfassten Vorbestellung: Rechnungsnummer, Datum und
+ * „bezahlt“ an die passende offene Bestellung schreiben (gleicher Lieferant,
+ * gleiches Produkt; bevorzugt eine Bestellung ohne Rechnungsnummer).
+ */
+async function linkInvoiceToExistingPo(
+  tx: Prisma.TransactionClient,
+  params: { productId: string; doc: { number: string | null; date: Date | null; paid: boolean; contactName: string | null } }
+) {
+  const { doc } = params;
+  const lines = await tx.purchaseOrderLine.findMany({
+    where: { productId: params.productId, purchaseOrder: { status: { in: OPEN_PO_STATUSES } } },
+    include: { purchaseOrder: { include: { supplier: true } } },
+  });
+  const candidates = lines
+    .map((l) => l.purchaseOrder)
+    .filter((po) => !doc.contactName || similarity(doc.contactName, po.supplier.name) >= 0.55);
+  const po = candidates.find((c) => !c.supplierOrderNumber) ?? candidates.find((c) => c.supplierOrderNumber === doc.number) ?? candidates[0];
+  if (!po || !doc.number) return po ?? null;
+  const numbers = (po.supplierOrderNumber ?? "").split(",").map((n) => n.trim()).filter(Boolean);
+  if (!numbers.includes(doc.number)) numbers.push(doc.number);
+  return tx.purchaseOrder.update({
+    where: { id: po.id },
+    data: {
+      supplierOrderNumber: numbers.join(", "),
+      orderedAt: po.orderedAt && po.supplierOrderNumber ? po.orderedAt : doc.date ?? po.orderedAt,
+      paidAt: po.paidAt ?? (doc.paid ? doc.date ?? new Date() : null),
+    },
+  });
+}
+
+export async function resolveDoc(docId: string, answers: LineAnswer[], userId: string | null) {
   const doc = await db.lexwareDoc.findUniqueOrThrow({ where: { id: docId }, include: { lines: true } });
   if (doc.status !== "OPEN") throw new AppError("Diese Rechnung ist bereits erledigt.");
   const allowed = doc.kind === "SALE" ? ["FROM_STOCK", "PASSTHROUGH", "IGNORE"] : ["STOCK", "PREORDER", "EXISTING_PO", "PASSTHROUGH", "IGNORE"];
@@ -547,6 +604,9 @@ export async function resolveDoc(docId: string, answers: LineAnswer[], userId: s
         } else if (a.decision === "PREORDER") {
           preorderLines.push({ productId: productId!, qty: a.caseQty!, priceCents: a.caseNetCents! });
           result = `${a.caseQty} als Vorbestellung angelegt`;
+        } else if (a.decision === "EXISTING_PO" && productId) {
+          const po = await linkInvoiceToExistingPo(tx, { productId, doc });
+          if (po) result = `Gehört zu Vorbestellung ${po.supplierOrderNumber ?? po.orderNumber}`;
         }
 
         // Lernen: Bezeichnung → Produkt / Durchläufer / Einheiten je Case / letzte Entscheidung

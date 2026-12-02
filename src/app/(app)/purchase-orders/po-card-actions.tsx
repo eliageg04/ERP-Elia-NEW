@@ -14,7 +14,7 @@ export function PoPaidButton({ poId, paid }: { poId: string; paid: boolean }) {
       hiddenFields={{ id: poId }}
       confirmMessage={paid ? "Bezahlt-Markierung zurücknehmen?" : undefined}
     >
-      {paid ? "✓ Bezahlt (zurücknehmen)" : "💶 Als bezahlt markieren"}
+      {paid ? "✓ Bezahlt" : "Als bezahlt markieren"}
     </ActionButton>
   );
 }
@@ -47,9 +47,9 @@ export function PoDeliveredButton({ poId }: { poId: string }) {
       variant="primary"
       size="md"
       hiddenFields={{ id: poId }}
-      confirmMessage="Zustellung bestätigen? Alle offenen Mengen werden in den Bestand eingebucht."
+      confirmMessage="Ware angekommen? Alle offenen Mengen werden ins Lager gebucht."
     >
-      ✓ Zugestellt – in den Bestand buchen
+      ✓ Angekommen – ins Lager
     </ActionButton>
   );
 }

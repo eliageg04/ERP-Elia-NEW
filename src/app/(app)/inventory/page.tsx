@@ -3,10 +3,11 @@ import { db } from "@/server/db";
 import { getStockMap } from "@/server/services/inventory";
 import { getPoLineStatsBulk } from "@/server/services/purchasing";
 import { getInventoryValue } from "@/server/services/stats";
-import { PageHeader, StatCard, Table, THead, Th, Td, Tr, LinkButton, EmptyState, Badge } from "@/components/ui";
+import { PageHeader, StatCard, Table, THead, Th, Td, Tr, LinkButton, EmptyState } from "@/components/ui";
 import { formatEur, toEurCents } from "@/lib/money";
 import { formatDate, formatNumber } from "@/lib/format";
 import { OpeningStockForm } from "./opening-stock-form";
+import { PoDeliveredButton } from "../purchase-orders/po-card-actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Bestand" };
@@ -20,41 +21,32 @@ type IncomingRow = {
   orderedAt: Date | null;
   openUnits: number;
   openValueEur: number;
-  shipped: boolean;
   products: string;
 };
 
-/**
- * Eingehende Ware: offene Vorbestellungen, die noch nicht (vollständig)
- * zugestellt sind – bewusst grau dargestellt, weil die Ware noch unterwegs ist.
- */
+/** Offene Vorbestellungen: Ware, die noch kommt – mit „Angekommen“ direkt hier. */
 function IncomingOrders({ rows }: { rows: IncomingRow[] }) {
   if (rows.length === 0) return null;
   return (
-    <div className="mb-6">
-      <h2 className="mb-2 text-sm font-semibold text-ink-secondary">
-        Eingehende Ware ({rows.length} {rows.length === 1 ? "Bestellung" : "Bestellungen"} offen)
-      </h2>
-      <div className="flex flex-col gap-2">
+    <details className="mt-6 rounded-xl border border-border bg-surface" open>
+      <summary className="cursor-pointer select-none px-4 py-3 text-sm font-semibold text-ink-secondary hover:bg-canvas/60">
+        Kommt noch: {rows.length} {rows.length === 1 ? "Lieferung" : "Lieferungen"} offen
+      </summary>
+      <div className="flex flex-col divide-y divide-border border-t border-border">
         {rows.map((r) => (
-          <Link
-            key={r.id}
-            href={`/purchase-orders/${r.id}`}
-            className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 rounded-lg border border-dashed border-border bg-canvas/60 px-4 py-2.5 text-sm text-ink-secondary opacity-80 transition-opacity hover:opacity-100"
-          >
-            <span className="min-w-[160px]">
-              <span className="font-medium text-ink">{r.number}</span>
+          <div key={r.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-2.5 text-sm">
+            <Link href={`/purchase-orders/${r.id}`} className="min-w-[170px] hover:text-accent">
+              <span className="font-medium">{r.number}</span>
               <span className="block text-xs text-ink-tertiary">{r.supplierName}</span>
-            </span>
-            <span className="min-w-0 flex-1 truncate text-xs text-ink-tertiary">{r.products}</span>
-            <span className="tnum text-xs">{formatDate(r.orderedAt)}</span>
-            <span className="tnum">{formatNumber(r.openUnits)} Einheiten</span>
+            </Link>
+            <span className="min-w-0 flex-1 text-xs text-ink-secondary">{r.products}</span>
+            <span className="tnum text-xs text-ink-tertiary">{formatDate(r.orderedAt)}</span>
             <span className="tnum font-medium">{formatEur(r.openValueEur)}</span>
-            <Badge tone={r.shipped ? "violet" : "neutral"}>{r.shipped ? "Versendet" : "Bestellt"}</Badge>
-          </Link>
+            <PoDeliveredButton poId={r.id} />
+          </div>
         ))}
       </div>
-    </div>
+    </details>
   );
 }
 
@@ -95,26 +87,24 @@ export default async function InventoryPage({
     lotAgg.set(lot.productId, entry);
   }
 
-  // Offene Vorbestellungen je Produkt: bestellt (noch nicht versendet),
-  // unterwegs (versendet) und bei welchem Großhändler noch Menge offen ist.
-  const orderedMap = new Map<string, number>(); // bestellt, noch nicht versendet
-  const transitMap = new Map<string, number>(); // versendet, noch nicht da
+  // Offene Vorbestellungen je Produkt: was noch kommt und von wem
+  const incomingMap = new Map<string, number>();
   const openBySupplier = new Map<string, Map<string, number>>(); // productId -> Lieferant -> offene Menge
   const incomingRows: IncomingRow[] = [];
   for (const po of openPos) {
     const stats = statsMap.get(po.id) ?? [];
     let openUnits = 0;
+    const lineName = new Map(po.lines.map((l) => [l.id, l.product.name]));
+    const openParts: string[] = [];
     for (const s of stats) {
-      const notShipped = Math.max(0, s.ordered - s.shipped);
       const open = Math.max(0, s.ordered - s.arrived);
+      if (open <= 0) continue;
       openUnits += open;
-      if (notShipped > 0) orderedMap.set(s.productId, (orderedMap.get(s.productId) ?? 0) + notShipped);
-      if (s.inTransit > 0) transitMap.set(s.productId, (transitMap.get(s.productId) ?? 0) + s.inTransit);
-      if (open > 0) {
-        const bySupplier = openBySupplier.get(s.productId) ?? new Map<string, number>();
-        bySupplier.set(po.supplier.name, (bySupplier.get(po.supplier.name) ?? 0) + open);
-        openBySupplier.set(s.productId, bySupplier);
-      }
+      openParts.push(`${formatNumber(open)} × ${lineName.get(s.poLineId) ?? "?"}`);
+      incomingMap.set(s.productId, (incomingMap.get(s.productId) ?? 0) + open);
+      const bySupplier = openBySupplier.get(s.productId) ?? new Map<string, number>();
+      bySupplier.set(po.supplier.name, (bySupplier.get(po.supplier.name) ?? 0) + open);
+      openBySupplier.set(s.productId, bySupplier);
     }
     if (openUnits > 0) {
       const unitValues = new Map(
@@ -129,9 +119,7 @@ export default async function InventoryPage({
         openValueEur: Math.round(
           stats.reduce((a, s) => a + Math.max(0, s.ordered - s.arrived) * (unitValues.get(s.poLineId) ?? 0), 0)
         ),
-        shipped: stats.some((s) => s.shipped > s.arrived),
-        products:
-          po.lines.map((l) => l.product.name).slice(0, 3).join(", ") + (po.lines.length > 3 ? " …" : ""),
+        products: openParts.join(", "),
       });
     }
   }
@@ -139,23 +127,20 @@ export default async function InventoryPage({
   // Globale Kennzahlen (unabhängig von Suche/Filter)
   let totalOnHand = 0;
   for (const s of stockMap.values()) totalOnHand += s.onHand;
-  let totalOrdered = 0;
-  for (const v of orderedMap.values()) totalOrdered += v;
-  let totalInTransit = 0;
-  for (const v of transitMap.values()) totalInTransit += v;
+  let totalIncoming = 0;
+  for (const v of incomingMap.values()) totalIncoming += v;
+  const incomingValue = incomingRows.reduce((a, r) => a + r.openValueEur, 0);
 
   const rows = products
     .map((p) => {
       const stock = stockMap.get(p.id) ?? { onHand: 0, reserved: 0, available: 0 };
-      const ordered = orderedMap.get(p.id) ?? 0;
-      const inTransit = transitMap.get(p.id) ?? 0;
+      const incoming = incomingMap.get(p.id) ?? 0;
       const agg = lotAgg.get(p.id);
       const suppliers = openBySupplier.get(p.id);
       return {
         product: p,
         stock,
-        ordered,
-        inTransit,
+        incoming,
         suppliersLabel: suppliers
           ? [...suppliers.entries()].map(([name, qty]) => `${name} ×${formatNumber(qty)}`).join(" · ")
           : null,
@@ -163,18 +148,18 @@ export default async function InventoryPage({
         avgLandedCents: agg && agg.qty > 0 ? Math.round(agg.valueCents / agg.qty) : null,
       };
     })
-    .filter((r) => showAll || r.stock.onHand > 0 || r.stock.reserved > 0 || r.ordered > 0 || r.inTransit > 0);
+    .filter((r) => showAll || r.stock.onHand > 0 || r.stock.reserved > 0 || r.incoming > 0)
+    .sort((a, b) => b.valueCents - a.valueCents || b.incoming - a.incoming);
 
   // Summenzeile über die angezeigten Zeilen
   const sum = rows.reduce(
     (acc, r) => {
       acc.onHand += r.stock.onHand;
-      acc.ordered += r.ordered;
-      acc.inTransit += r.inTransit;
+      acc.incoming += r.incoming;
       acc.valueCents += r.valueCents;
       return acc;
     },
-    { onHand: 0, ordered: 0, inTransit: 0, valueCents: 0 }
+    { onHand: 0, incoming: 0, valueCents: 0 }
   );
 
   return (
@@ -187,10 +172,10 @@ export default async function InventoryPage({
 
       {/* Kennzahlen */}
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <StatCard label="Lagerwert" value={formatEur(inventoryValue.valueCents)} hint="Einkaufswert der Ware in-hand" />
-        <StatCard label="In-hand" value={formatNumber(totalOnHand)} hint="im Lager" />
-        <StatCard label="Bestellt" value={formatNumber(totalOrdered)} hint="noch nicht versendet" />
-        <StatCard label="Unterwegs" value={formatNumber(totalInTransit)} hint="vom Großhändler versendet" />
+        <StatCard label="Lagerwert" value={formatEur(inventoryValue.valueCents)} hint="Einkaufswert netto, was da ist" />
+        <StatCard label="Im Lager" value={formatNumber(totalOnHand)} hint="Stück" />
+        <StatCard label="Kommt noch" value={formatNumber(totalIncoming)} hint="Stück aus Vorbestellungen" />
+        <StatCard label="Wert, der noch kommt" value={formatEur(incomingValue)} hint="netto" />
       </div>
 
       <OpeningStockForm
@@ -198,8 +183,6 @@ export default async function InventoryPage({
           .filter((p) => p.active)
           .map((p) => ({ id: p.id, name: p.name }))}
       />
-
-      <IncomingOrders rows={incomingRows} />
 
       {/* Filter */}
       <form method="get" className="mb-4 flex flex-wrap items-center gap-2">
@@ -228,7 +211,7 @@ export default async function InventoryPage({
           hint={
             q
               ? "Suchbegriff anpassen oder „Alle Produkte zeigen“ aktivieren."
-              : "Aktuell gibt es keine Produkte in-hand, bestellt oder unterwegs. Oben Bestand erfassen oder eine Vorbestellung anlegen."
+              : "Aktuell ist nichts im Lager und nichts unterwegs."
           }
           action={<LinkButton href="/inventory?all=1">Alle Produkte zeigen</LinkButton>}
         />
@@ -237,9 +220,8 @@ export default async function InventoryPage({
           <THead>
             <tr>
               <Th>Produkt</Th>
-              <Th align="right">In-hand</Th>
-              <Th align="right">Bestellt</Th>
-              <Th align="right">Unterwegs</Th>
+              <Th align="right">Im Lager</Th>
+              <Th align="right">Kommt noch</Th>
               <Th align="right">Ø EK</Th>
               <Th align="right">Warenwert</Th>
             </tr>
@@ -253,7 +235,7 @@ export default async function InventoryPage({
                   </Link>
                   {!r.product.active && <span className="block text-xs text-ink-tertiary">archiviert</span>}
                   {r.suppliersLabel && (
-                    <span className="block text-xs text-ink-tertiary">offen bei {r.suppliersLabel}</span>
+                    <span className="block text-xs text-ink-tertiary">kommt von {r.suppliersLabel}</span>
                   )}
                 </Td>
                 <Td align="right" className="font-medium">
@@ -265,18 +247,7 @@ export default async function InventoryPage({
                   )}
                 </Td>
                 <Td align="right">
-                  {r.ordered > 0 ? (
-                    <span className="font-medium text-info">{formatNumber(r.ordered)}</span>
-                  ) : (
-                    "–"
-                  )}
-                </Td>
-                <Td align="right">
-                  {r.inTransit > 0 ? (
-                    <span className="font-medium text-violet">{formatNumber(r.inTransit)}</span>
-                  ) : (
-                    "–"
-                  )}
+                  {r.incoming > 0 ? <span className="font-medium text-info">{formatNumber(r.incoming)}</span> : "–"}
                 </Td>
                 <Td align="right">{formatEur(r.avgLandedCents)}</Td>
                 <Td align="right" className="font-medium">
@@ -289,14 +260,15 @@ export default async function InventoryPage({
             <tr className="border-t border-border bg-canvas font-medium">
               <Td>Summe ({rows.length} Produkte)</Td>
               <Td align="right">{formatNumber(sum.onHand)}</Td>
-              <Td align="right">{sum.ordered > 0 ? formatNumber(sum.ordered) : "–"}</Td>
-              <Td align="right">{sum.inTransit > 0 ? formatNumber(sum.inTransit) : "–"}</Td>
+              <Td align="right">{sum.incoming > 0 ? formatNumber(sum.incoming) : "–"}</Td>
               <Td align="right" />
               <Td align="right">{formatEur(sum.valueCents)}</Td>
             </tr>
           </tfoot>
         </Table>
       )}
+
+      <IncomingOrders rows={incomingRows} />
     </div>
   );
 }

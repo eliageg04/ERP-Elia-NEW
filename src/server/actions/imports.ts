@@ -702,3 +702,22 @@ export async function discardBatchAction(_prev: ActionState, formData: FormData)
     return { redirect: "/imports" };
   });
 }
+
+/** Alle offenen Import-Prüfungen auf einmal verwerfen (nichts wird gebucht). */
+export async function discardAllPendingImportsAction(_prev: ActionState, _formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireRole("STAFF");
+    const batches = await db.importBatch.findMany({ where: { status: { in: ["PENDING", "REVIEW"] } }, select: { id: true } });
+    const ids = batches.map((b) => b.id);
+    if (ids.length === 0) throw new AppError("Es gibt keine offenen Importe.");
+    await db.importItem.updateMany({ where: { batchId: { in: ids }, status: { in: ["PENDING", "EDITED"] } }, data: { status: "DISCARDED" } });
+    await db.importBatch.updateMany({ where: { id: { in: ids } }, data: { status: "DISCARDED", processedAt: new Date() } });
+    await writeAudit({
+      userId: user.id,
+      entityType: "IMPORT_BATCH",
+      entityId: "alle",
+      action: "UPDATE",
+      comment: `${ids.length} offene Importe verworfen`,
+    });
+  });
+}

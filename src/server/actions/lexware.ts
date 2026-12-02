@@ -6,6 +6,7 @@ import { AppError } from "../errors";
 import { writeAudit } from "../audit";
 import { runLexwareSync, resolveDoc, setSyncSince, type LineAnswer } from "../services/lexware-autopilot";
 import { parseMoneyToCents } from "../services/importing";
+import { maybeRefreshLexwareStats } from "../services/lexware-stats";
 import { runAction, str } from "./helpers";
 import type { ActionState } from "@/components/form";
 
@@ -13,6 +14,7 @@ export async function syncLexwareAction(_prev: ActionState, _formData: FormData)
   return runAction(async () => {
     const user = await requireRole("STAFF");
     const r = await runLexwareSync(user.id);
+    await maybeRefreshLexwareStats(true);
     if (r.notes.length > 0) throw new AppError(r.notes.join(" "));
   });
 }

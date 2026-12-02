@@ -896,3 +896,30 @@ export async function uploadPoPdfAction(_prev: ActionState, formData: FormData):
     return { redirect: `/purchase-orders/${poId}` };
   });
 }
+
+/** Eine einzelne Position als angekommen buchen (Rest der Zeile wandert in den Bestand). */
+export async function markPoLineDeliveredAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireRole("STAFF");
+    const lineId = str(formData, "lineId");
+    const line = await db.purchaseOrderLine.findUniqueOrThrow({
+      where: { id: lineId },
+      include: { purchaseOrder: { include: { shipments: { where: { status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" } } } } },
+    });
+    const po = line.purchaseOrder;
+    if (po.status === "CANCELLED") throw new AppError("Die Bestellung ist storniert.");
+    if (po.status === "DRAFT") {
+      await db.purchaseOrder.update({ where: { id: po.id }, data: { status: "ORDERED", orderedAt: po.orderedAt ?? new Date() } });
+    }
+    const stat = (await getPoLineStats(po.id)).find((s) => s.poLineId === lineId);
+    const open = stat ? stat.ordered - stat.arrived : line.qtyOrdered;
+    if (open <= 0) throw new AppError("Diese Position ist schon vollständig im Bestand.");
+    const openShipment = po.shipments.find((s) => s.status !== "ARRIVED") ?? po.shipments[0] ?? null;
+    await postGoodsReceipt({
+      purchaseOrderId: po.id,
+      shipmentId: openShipment?.id ?? null,
+      items: [{ poLineId: lineId, qtyReceived: open }],
+      userId: user.id,
+    });
+  });
+}

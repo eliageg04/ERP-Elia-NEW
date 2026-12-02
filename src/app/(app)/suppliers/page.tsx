@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { db } from "@/server/db";
-import { PageHeader, Table, THead, Th, Td, Tr, LinkButton, EmptyState, Badge } from "@/components/ui";
-import { ActionButton } from "@/components/form";
-import { deleteAllSuppliersAction } from "@/server/actions/suppliers";
+import { PageHeader, Table, THead, Th, Td, Tr, LinkButton, EmptyState } from "@/components/ui";
 import { formatEur, toEurCents } from "@/lib/money";
 import { formatNumber } from "@/lib/format";
 
@@ -29,20 +27,20 @@ export default async function SuppliersPage({
               { contactName: { contains: q } },
               { email: { contains: q } },
               { city: { contains: q } },
+              { aliases: { contains: q } },
             ],
           }
         : {}),
     },
-    orderBy: { name: "asc" },
+    orderBy: [{ legacyVolumeCents: "desc" }, { name: "asc" }],
     take: 300,
   });
 
-  // Bestellanzahl + Einkaufsvolumen (EUR) aller gelisteten Händler in EINER Query (kein N+1).
-  // Auch Entwürfe zählen mit: der Betrag erscheint sofort beim Anlegen der Vorbestellung.
+  // Offene Vorbestellungen je Händler (Wert, der noch kommt)
   const orders = await db.purchaseOrder.findMany({
     where: {
       supplierId: { in: suppliers.map((s) => s.id) },
-      status: { not: "CANCELLED" },
+      status: { in: ["ORDERED", "CONFIRMED", "PARTIALLY_SHIPPED", "SHIPPED", "PARTIALLY_RECEIVED"] },
     },
     select: { supplierId: true, fxRate: true, lines: { select: { lineTotalCents: true } } },
   });
@@ -58,19 +56,9 @@ export default async function SuppliersPage({
     <div>
       <PageHeader
         title="Großhändler"
-        subtitle={`${suppliers.length} Großhändler`}
+        subtitle={`${suppliers.length} Großhändler · sortiert nach Einkauf ${new Date().getFullYear()} (laut Lexware, automatisch aktualisiert)`}
         actions={
           <div className="flex flex-wrap gap-2">
-            {suppliers.length > 0 && (
-              <ActionButton
-                action={deleteAllSuppliersAction}
-                variant="danger"
-                size="md"
-                confirmMessage="Wirklich ALLE Großhändler entfernen? Händler ohne Bestellungen werden gelöscht, Händler mit Bestellungen archiviert."
-              >
-                Alle löschen
-              </ActionButton>
-            )}
             <LinkButton href="/suppliers/new" variant="primary">Neuer Großhändler</LinkButton>
           </div>
         }
@@ -106,16 +94,14 @@ export default async function SuppliersPage({
             <tr>
               <Th>Großhändler</Th>
               <Th>Kontakt</Th>
-              <Th>Währung</Th>
-              <Th align="right">Bestellungen</Th>
+              <Th align="right">Rechnungen</Th>
               <Th align="right">Einkauf netto</Th>
-              <Th align="right">Einkauf brutto</Th>
+              <Th align="right">Offen vorbestellt</Th>
             </tr>
           </THead>
           <tbody>
             {suppliers.map((s) => {
               const stats = statsMap.get(s.id);
-              const totalVolume = (stats?.volumeEurCents ?? 0) + s.legacyVolumeCents;
               return (
                 <Tr key={s.id} muted={!s.active}>
                   <Td>
@@ -123,7 +109,7 @@ export default async function SuppliersPage({
                       {s.name}
                     </Link>
                     <span className="block text-xs text-ink-tertiary">
-                      {s.code}
+                      {s.aliases ? `auch: ${s.aliases.split(/\n|,/).map((a) => a.trim()).filter(Boolean).join(", ")}` : s.code}
                       {!s.active && " · archiviert"}
                     </span>
                   </Td>
@@ -131,21 +117,12 @@ export default async function SuppliersPage({
                     <span className="text-ink-secondary">{s.contactName ?? "–"}</span>
                     {s.email && <span className="block text-xs text-ink-tertiary">{s.email}</span>}
                   </Td>
-                  <Td><Badge>{s.currency}</Badge></Td>
-                  <Td align="right">{stats ? formatNumber(stats.orderCount) : "–"}</Td>
+                  <Td align="right">{s.invoiceCount > 0 ? formatNumber(s.invoiceCount) : "–"}</Td>
                   <Td align="right" className="font-medium">
-                    {totalVolume > 0 ? formatEur(totalVolume) : "–"}
-                    {s.legacyVolumeCents > 0 && (
-                      <span className="block text-xs font-normal text-ink-tertiary">
-                        davon Alt-Daten: {formatEur(s.legacyVolumeCents)}
-                      </span>
-                    )}
+                    {s.legacyVolumeCents !== 0 ? formatEur(s.legacyVolumeCents) : "–"}
                   </Td>
                   <Td align="right" className="text-ink-secondary">
-                    {/* Brutto: deutsche Lieferanten +19 % USt; EU/Drittland reverse charge = netto */}
-                    {totalVolume > 0
-                      ? formatEur((s.country ?? "DE") === "DE" ? Math.round(totalVolume * 1.19) : totalVolume)
-                      : "–"}
+                    {stats && stats.volumeEurCents > 0 ? `${formatEur(stats.volumeEurCents)} (${formatNumber(stats.orderCount)})` : "–"}
                   </Td>
                 </Tr>
               );

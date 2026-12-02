@@ -39,14 +39,14 @@ export function PoForm({
             ))}
           </Select>
         </Field>
-        <Field label="Ordernummer" hint="Bestell-/Rechnungsnummer des Großhändlers">
+        <Field label="Rechnungsnummer" hint="Nummer auf der Rechnung des Großhändlers (wie in Lexware)">
           <Input
             name="supplierOrderNumber"
             defaultValue={po?.supplierOrderNumber ?? ""}
             placeholder="z.B. ORD-2026-1234"
           />
         </Field>
-        <Field label="Bestellt am">
+        <Field label="Rechnungsdatum">
           <Input
             type="date"
             name="orderedAt"

@@ -31,18 +31,17 @@ const NAV: NavGroup[] = [
     items: [{ href: "/", label: "Dashboard", icon: LayoutDashboard }],
   },
   {
+    title: "Lager",
+    items: [
+      { href: "/inventory", label: "Bestand", icon: Boxes },
+      { href: "/products", label: "Produkte", icon: Package },
+    ],
+  },
+  {
     title: "Einkauf",
     items: [
       { href: "/purchase-orders", label: "Vorbestellungen", icon: ShoppingCart },
       { href: "/suppliers", label: "Großhändler", icon: Building2 },
-    ],
-  },
-  {
-    title: "Lager",
-    items: [
-      { href: "/products", label: "Produkte", icon: Package },
-      { href: "/inventory", label: "Bestand", icon: Boxes },
-      { href: "/lexware", label: "Lexware-Abgleich", icon: RefreshCw },
     ],
   },
   {
@@ -56,6 +55,7 @@ const NAV: NavGroup[] = [
   {
     title: "System",
     items: [
+      { href: "/lexware", label: "Lexware-Abgleich", icon: RefreshCw },
       { href: "/imports", label: "Import", icon: Inbox },
       { href: "/settings", label: "Einstellungen", icon: Settings },
       { href: "/audit-log", label: "Audit Log", icon: ScrollText },

@@ -67,6 +67,7 @@ export type VoucherListEntry = {
   voucherStatus: string;
   voucherNumber?: string;
   voucherDate?: string;
+  contactId?: string | null;
   contactName?: string | null;
   totalAmount?: number;
 };
@@ -92,6 +93,38 @@ export async function listVouchers(
     );
     const content = Array.isArray(data.content) ? data.content : [];
     out.push(...content.filter((v) => v?.id));
+    if (data.last !== false || content.length === 0) break;
+  }
+  return out;
+}
+
+export type LexwareContact = {
+  id: string;
+  roles?: { customer?: { number?: number }; vendor?: { number?: number } };
+  company?: { name?: string };
+  person?: { firstName?: string; lastName?: string };
+  addresses?: { billing?: Array<{ street?: string; zip?: string; city?: string; countryCode?: string }> };
+  emailAddresses?: Record<string, string[] | undefined>;
+  phoneNumbers?: Record<string, string[] | undefined>;
+  archived?: boolean;
+};
+
+/** Anzeigename wie in Lexware: Firmenname oder „Vorname Nachname“. */
+export function contactDisplayName(c: LexwareContact): string {
+  const raw = c.company?.name || `${c.person?.firstName ?? ""} ${c.person?.lastName ?? ""}`;
+  return raw.replace(/\s+/g, " ").trim();
+}
+
+/** Alle Kontakte mit Kundenrolle (seitenweise). */
+export async function listCustomerContacts(cfg: LexwareConfig): Promise<LexwareContact[]> {
+  const out: LexwareContact[] = [];
+  for (let page = 0; page < 40; page++) {
+    const data = await lexGet<{ content?: LexwareContact[]; last?: boolean }>(
+      cfg,
+      `/contacts?customer=true&size=250&page=${page}`
+    );
+    const content = Array.isArray(data.content) ? data.content : [];
+    out.push(...content.filter((c) => c?.id));
     if (data.last !== false || content.length === 0) break;
   }
   return out;

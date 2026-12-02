@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/server/db";
 import { PageHeader, Table, THead, Th, Td, Tr, LinkButton, EmptyState } from "@/components/ui";
 import { formatEur } from "@/lib/money";
-import { formatNumber } from "@/lib/format";
+import { formatDate, formatNumber } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Kunden" };
@@ -31,31 +31,18 @@ export default async function CustomersPage({
           }
         : {}),
     },
-    orderBy: { name: "asc" },
-    take: 300,
+    orderBy: [{ revenueCents: "desc" }, { name: "asc" }],
+    take: 500,
   });
 
-  // Umsatz + Bestellanzahl aller gelisteten Kunden in EINER Query (kein N+1).
-  const orders = await db.customerOrder.findMany({
-    where: {
-      customerId: { in: customers.map((c) => c.id) },
-      status: { not: "CANCELLED" },
-    },
-    select: { customerId: true, lines: { select: { lineTotalCents: true } } },
-  });
-  const statsMap = new Map<string, { orderCount: number; revenueCents: number }>();
-  for (const o of orders) {
-    const cur = statsMap.get(o.customerId) ?? { orderCount: 0, revenueCents: 0 };
-    cur.orderCount += 1;
-    cur.revenueCents += o.lines.reduce((a, l) => a + l.lineTotalCents, 0);
-    statsMap.set(o.customerId, cur);
-  }
+  const year = new Date().getFullYear();
+  const totalRevenue = customers.reduce((a, c) => a + c.revenueCents, 0);
 
   return (
     <div>
       <PageHeader
         title="Kunden"
-        subtitle={`${customers.length} Kunden`}
+        subtitle={`${customers.length} Kunden · Umsatz ${year} gesamt ${formatEur(totalRevenue)} netto (laut Lexware, automatisch aktualisiert)`}
         actions={<LinkButton href="/customers/new" variant="primary">Neuer Kunde</LinkButton>}
       />
 
@@ -88,16 +75,15 @@ export default async function CustomersPage({
           <THead>
             <tr>
               <Th>Kunde</Th>
-              <Th>Firma</Th>
-              <Th>E-Mail</Th>
-              <Th align="right">Bestellungen</Th>
-              <Th align="right">Umsatz</Th>
+              <Th>Land</Th>
+              <Th align="right">Rechnungen</Th>
+              <Th>Letzte Rechnung</Th>
+              <Th align="right">Umsatz {year} netto</Th>
               <Th> </Th>
             </tr>
           </THead>
           <tbody>
             {customers.map((c) => {
-              const stats = statsMap.get(c.id);
               return (
                 <Tr key={c.id} muted={!c.active}>
                   <Td>
@@ -109,11 +95,11 @@ export default async function CustomersPage({
                       {!c.active && " · archiviert"}
                     </span>
                   </Td>
-                  <Td><span className="text-ink-secondary">{c.company ?? "–"}</span></Td>
-                  <Td><span className="text-ink-secondary">{c.email ?? "–"}</span></Td>
-                  <Td align="right">{stats ? formatNumber(stats.orderCount) : "–"}</Td>
+                  <Td><span className="text-ink-secondary">{c.billingCountry ?? "–"}</span></Td>
+                  <Td align="right">{c.invoiceCount > 0 ? formatNumber(c.invoiceCount) : "–"}</Td>
+                  <Td><span className="text-ink-secondary">{formatDate(c.lastInvoiceAt)}</span></Td>
                   <Td align="right" className="font-medium">
-                    {stats ? formatEur(stats.revenueCents) : "–"}
+                    {c.revenueCents !== 0 ? formatEur(c.revenueCents) : "–"}
                   </Td>
                   <Td align="right">
                     <Link

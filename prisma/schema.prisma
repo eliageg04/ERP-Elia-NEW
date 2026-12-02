@@ -72,7 +72,9 @@ model Supplier {
   currency       String   @default("EUR") // Standardwährung des Lieferanten
   paymentTerms   String? // z.B. "Vorkasse", "30 Tage netto"
   customerNumber String? // unsere Kundennummer beim Großhändler
-  legacyVolumeCents Int  @default(0) // Einkaufsvolumen aus Alt-Daten (Lexware), rein informativ
+  legacyVolumeCents Int  @default(0) // Einkauf netto im laufenden Jahr laut Lexware (automatisch aktualisiert)
+  invoiceCount   Int      @default(0) // Eingangsrechnungen im laufenden Jahr laut Lexware
+  aliases        String? // weitere Namen, unter denen der Lieferant in Lexware gebucht ist (eine je Zeile)
   active         Boolean  @default(true)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
@@ -99,6 +101,10 @@ model Customer {
   shippingZip     String?
   shippingCity    String?
   shippingCountry String?  @default("DE")
+  lexwareContactId String? @unique // Kontakt-ID in Lexware (automatisch verknüpft)
+  revenueCents    Int      @default(0) // Umsatz netto im laufenden Jahr laut Lexware
+  invoiceCount    Int      @default(0) // Rechnungen im laufenden Jahr laut Lexware
+  lastInvoiceAt   DateTime?
   active          Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt

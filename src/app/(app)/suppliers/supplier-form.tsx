@@ -18,6 +18,7 @@ type SupplierData = {
   currency?: string;
   paymentTerms?: string | null;
   customerNumber?: string | null;
+  aliases?: string | null;
 };
 
 export function SupplierForm({
@@ -86,6 +87,18 @@ export function SupplierForm({
           <Input name="customerNumber" defaultValue={supplier?.customerNumber ?? ""} />
         </Field>
       </div>
+
+      <Field
+        label="Auch gebucht als"
+        hint="Weitere Namen dieses Großhändlers in Lexware, einer pro Zeile (z. B. „Soccer Cards United Ltd“). Rechnungen unter diesen Namen zählen hier mit."
+      >
+        <textarea
+          name="aliases"
+          defaultValue={supplier?.aliases ?? ""}
+          rows={3}
+          className="w-full rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-sm focus:border-accent focus:outline-none"
+        />
+      </Field>
 
       <div>
         <SubmitButton>{isEdit ? "Änderungen speichern" : "Großhändler anlegen"}</SubmitButton>
