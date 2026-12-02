@@ -17,7 +17,11 @@ import {
   retryLexwareDocAction,
   saveSyncSinceAction,
   syncLexwareAction,
+  saveZoll24FolderAction,
+  resolveExportAction,
+  retryExportAction,
 } from "@/server/actions/lexware";
+import { getZoll24Folder } from "@/server/services/zoll24";
 import { PageHeader, Card, Badge, Table, THead, Th, Td, Tr, EmptyState } from "@/components/ui";
 import { ActionButton, ActionForm, Field, Input, Select, SubmitButton } from "@/components/form";
 import { formatEur } from "@/lib/money";
@@ -155,6 +159,10 @@ export default async function LexwarePage() {
   const user = await requireUser();
   await maybeAutoSync();
 
+  const [zollFolder, exports] = await Promise.all([
+    getZoll24Folder(),
+    db.exportDeclaration.findMany({ where: { status: { not: "IGNORED" } }, orderBy: [{ status: "asc" }, { createdAt: "desc" }], take: 40 }),
+  ]);
   const [cfg, aiKey, since, lastSync, openDocs, doneDocs, aliases, products] = await Promise.all([
     getLexwareConfig(),
     getAiApiKey(),
@@ -251,6 +259,76 @@ export default async function LexwarePage() {
           openDocs.map((doc) => <QuestionCard key={doc.id} doc={doc} products={products} />)
         )}
       </section>
+
+      <Card title="Ausfuhranmeldungen (Zoll24)">
+        <p className="mb-3 text-sm text-ink-secondary">
+          Das ERP liest die Ausfuhranmeldungen aus dem Ordner, in dem dein Zoll24-Chat sie ablegt, und gleicht sie mit
+          der Lexware-Rechnung ab. Passt etwas nicht, steht es hier.
+        </p>
+        {user.role === "ADMIN" && (
+          <ActionForm action={saveZoll24FolderAction} className="mb-4 flex flex-wrap items-end gap-2">
+            <Field label="Ordner auf dem Mac" className="min-w-[280px] flex-1">
+              <Input name="folder" defaultValue={zollFolder ?? ""} placeholder="z. B. ~/Desktop/Ausfuhranmeldungen" />
+            </Field>
+            <SubmitButton size="sm">Speichern</SubmitButton>
+          </ActionForm>
+        )}
+        {exports.length === 0 ? (
+          <p className="text-sm text-ink-tertiary">
+            {zollFolder ? "Noch keine Ausfuhranmeldungen seit dem Stichtag gefunden." : "Noch kein Ordner eingestellt."}
+          </p>
+        ) : (
+          <Table>
+            <THead>
+              <tr>
+                <Th>Datum</Th>
+                <Th>MRN</Th>
+                <Th>Rechnung</Th>
+                <Th>Empfänger</Th>
+                <Th align="right">Wert</Th>
+                <Th>Status</Th>
+                <Th></Th>
+              </tr>
+            </THead>
+            <tbody>
+              {exports.map((e) => (
+                <Tr key={e.id}>
+                  <Td>{formatDate(e.declaredAt ?? e.createdAt)}</Td>
+                  <Td className="font-mono text-xs">{e.mrn ?? e.fileName}</Td>
+                  <Td>{e.invoiceNumbers ?? "–"}</Td>
+                  <Td className="text-ink-secondary">
+                    {e.consignee ?? "–"}
+                    {e.country && <span className="text-ink-tertiary"> · {e.country}</span>}
+                  </Td>
+                  <Td align="right">{e.valueCents ? formatEur(e.valueCents) : "–"}</Td>
+                  <Td>
+                    {e.status === "OK" ? (
+                      <Badge tone="green">passt</Badge>
+                    ) : (
+                      <span>
+                        <Badge tone={e.status === "ERROR" ? "red" : "amber"}>{e.status === "ERROR" ? "Fehler" : "prüfen"}</Badge>
+                        {e.note && <span className="mt-1 block text-xs text-warn">{e.note}</span>}
+                      </span>
+                    )}
+                  </Td>
+                  <Td align="right">
+                    {e.status !== "OK" && (
+                      <span className="flex justify-end gap-1">
+                        <ActionButton action={resolveExportAction} hiddenFields={{ id: e.id }}>
+                          Passt
+                        </ActionButton>
+                        <ActionButton action={retryExportAction} hiddenFields={{ id: e.id }} variant="ghost">
+                          Neu prüfen
+                        </ActionButton>
+                      </span>
+                    )}
+                  </Td>
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </Card>
 
       <Card title="Zuletzt erledigt">
         {doneDocs.length === 0 ? (

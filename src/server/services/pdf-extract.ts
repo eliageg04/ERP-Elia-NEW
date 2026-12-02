@@ -53,13 +53,21 @@ export async function getAiApiKey(): Promise<string | null> {
   return process.env.ANTHROPIC_API_KEY ?? null;
 }
 
-export async function extractInvoiceFromPdf(pdf: Buffer, mediaType = "application/pdf"): Promise<ExtractedInvoice> {
+/**
+ * Beleg (PDF oder Bild) mit Claude lesen und als strukturierte Daten nach
+ * `schema` zurückgeben. Wird für Rechnungen und Ausfuhranmeldungen genutzt.
+ */
+export async function readDocumentWithClaude<S extends z.ZodType>(
+  file: Buffer,
+  mediaType: string,
+  schema: S,
+  instruction: string
+): Promise<z.infer<S>> {
   const apiKey = await getAiApiKey();
   if (!apiKey) {
     throw new AppError(
-      "Für die PDF-Rechnungserkennung wird ein Anthropic-API-Schlüssel benötigt. " +
-        "Bitte unter Einstellungen → Integrationen → KI-Rechnungserkennung hinterlegen " +
-        "(console.anthropic.com) – oder die Rechnung als CSV/XLSX hochladen."
+      "Für die Belegerkennung wird ein Anthropic-API-Schlüssel benötigt. " +
+        "Bitte unter Einstellungen → Integrationen → KI-Rechnungserkennung hinterlegen (console.anthropic.com)."
     );
   }
   const client = new Anthropic({ apiKey, timeout: 55_000, maxRetries: 1 });
@@ -67,8 +75,8 @@ export async function extractInvoiceFromPdf(pdf: Buffer, mediaType = "applicatio
   const imageTypes = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
   const imageType = imageTypes.find((t) => t === mediaType);
   const source: Anthropic.Beta.BetaContentBlockParam = imageType
-    ? { type: "image", source: { type: "base64", media_type: imageType, data: pdf.toString("base64") } }
-    : { type: "document", source: { type: "base64", media_type: "application/pdf", data: pdf.toString("base64") } };
+    ? { type: "image", source: { type: "base64", media_type: imageType, data: file.toString("base64") } }
+    : { type: "document", source: { type: "base64", media_type: "application/pdf", data: file.toString("base64") } };
 
   let response;
   try {
@@ -77,45 +85,39 @@ export async function extractInvoiceFromPdf(pdf: Buffer, mediaType = "applicatio
       max_tokens: 16000,
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
-      output_config: { format: betaZodOutputFormat(InvoiceSchema) },
-      messages: [
-        {
-          role: "user",
-          content: [
-            source,
-            {
-              type: "text",
-              text:
-                "Extrahiere die Daten dieser Lieferantenrechnung. " +
-                "Übernimm Artikelbezeichnungen exakt wie gedruckt. " +
-                "Versand-, Zoll- und Gebührenzeilen gehören NICHT in items, " +
-                "sondern in shippingCost bzw. bleiben unberücksichtigt. " +
-                "Einzelpreise immer netto (ohne Umsatzsteuer). " +
-                "Beträge als Dezimalzahlen in der Rechnungswährung. " +
-                "Nicht erkennbare Felder auf null setzen – nichts erfinden.",
-            },
-          ],
-        },
-      ],
+      output_config: { format: betaZodOutputFormat(schema) },
+      messages: [{ role: "user", content: [source, { type: "text", text: instruction }] }],
     });
   } catch (err) {
     if (err instanceof Anthropic.AuthenticationError) {
-      throw new AppError("KI-Rechnungserkennung: Der Anthropic-API-Schlüssel ist ungültig.");
+      throw new AppError("KI-Belegerkennung: Der Anthropic-API-Schlüssel ist ungültig.");
     }
     if (err instanceof Anthropic.RateLimitError) {
-      throw new AppError("KI-Rechnungserkennung: Anfragelimit erreicht – bitte kurz warten und erneut versuchen.");
+      throw new AppError("KI-Belegerkennung: Anfragelimit erreicht – bitte kurz warten und erneut versuchen.");
     }
     if (err instanceof Anthropic.APIError) {
-      throw new AppError(`KI-Rechnungserkennung fehlgeschlagen (${err.status ?? "API-Fehler"}).`);
+      throw new AppError(`KI-Belegerkennung fehlgeschlagen (${err.status ?? "API-Fehler"}).`);
     }
-    throw new AppError("KI-Rechnungserkennung: Zeitüberschreitung oder Netzwerkfehler – bitte erneut versuchen.");
+    throw new AppError("KI-Belegerkennung: Zeitüberschreitung oder Netzwerkfehler – bitte erneut versuchen.");
   }
 
   if (response.stop_reason === "refusal" || !response.parsed_output) {
-    throw new AppError(
-      "Die PDF konnte nicht ausgelesen werden (unleserlich oder kein Rechnungsformat). " +
-        "Bitte Positionen manuell erfassen oder als CSV hochladen."
-    );
+    throw new AppError("Der Beleg konnte nicht ausgelesen werden (unleserlich oder unbekanntes Format).");
   }
-  return response.parsed_output;
+  return response.parsed_output as z.infer<S>;
+}
+
+export function extractInvoiceFromPdf(pdf: Buffer, mediaType = "application/pdf"): Promise<ExtractedInvoice> {
+  return readDocumentWithClaude(
+    pdf,
+    mediaType,
+    InvoiceSchema,
+    "Extrahiere die Daten dieser Lieferantenrechnung. " +
+      "Übernimm Artikelbezeichnungen exakt wie gedruckt. " +
+      "Versand-, Zoll- und Gebührenzeilen gehören NICHT in items, " +
+      "sondern in shippingCost bzw. bleiben unberücksichtigt. " +
+      "Einzelpreise immer netto (ohne Umsatzsteuer). " +
+      "Beträge als Dezimalzahlen in der Rechnungswährung. " +
+      "Nicht erkennbare Felder auf null setzen – nichts erfinden."
+  );
 }

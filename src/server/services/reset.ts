@@ -32,6 +32,7 @@ export async function wipeBusinessData(tx: Prisma.TransactionClient) {
   await tx.unitConversion.deleteMany();
   await tx.note.deleteMany();
   await tx.activityEvent.deleteMany();
+  await tx.exportDeclaration.deleteMany();
   await tx.lexwareLine.deleteMany();
   await tx.lexwareDoc.deleteMany();
   await tx.productAlias.deleteMany();

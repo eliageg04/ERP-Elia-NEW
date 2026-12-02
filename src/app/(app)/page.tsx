@@ -12,15 +12,17 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   await maybeAutoSync();
-  const [data, warnings, lexwareOpen] = await Promise.all([
+  const [data, warnings, lexwareOpen, exportsToCheck] = await Promise.all([
     getDashboardData(),
     computeWarnings(),
     db.lexwareDoc.count({ where: { status: "OPEN" } }),
+    db.exportDeclaration.count({ where: { status: { in: ["CHECK", "ERROR"] } } }),
   ]);
-  const todos =
-    lexwareOpen > 0
-      ? [{ label: "Fragen aus Lexware beantworten", count: lexwareOpen, href: "/lexware" }, ...data.todos]
-      : data.todos;
+  const todos = [
+    ...(lexwareOpen > 0 ? [{ label: "Fragen aus Lexware beantworten", count: lexwareOpen, href: "/lexware" }] : []),
+    ...(exportsToCheck > 0 ? [{ label: "Ausfuhranmeldungen prüfen", count: exportsToCheck, href: "/lexware" }] : []),
+    ...data.todos,
+  ];
 
   return (
     <div className="flex flex-col gap-6">

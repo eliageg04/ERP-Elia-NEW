@@ -8,6 +8,7 @@ import { extractInvoiceFromPdf, getAiApiKey } from "./pdf-extract";
 import { normalizeName, similarity, findOrCreateProduct } from "./matching";
 import { getStock, postInbound, postOutbound } from "./inventory";
 import { maybeRefreshLexwareStats } from "./lexware-stats";
+import { scanExportFolder } from "./zoll24";
 
 // ============================================================
 // Lexware-Autopilot: holt Verkaufs- und Eingangsrechnungen aus
@@ -129,6 +130,7 @@ export async function maybeAutoSync() {
   if (last && Date.now() - new Date(last).getTime() < AUTO_SYNC_INTERVAL_MS) return;
   runLexwareSync(null)
     .then(() => maybeRefreshLexwareStats())
+    .then(() => scanExportFolder())
     .catch(() => {
       // Fehler stehen beim nächsten manuellen Abgleich auf der Seite
     });

@@ -771,3 +771,25 @@ model ProductAlias {
   lastDecision String? // zuletzt gewählte Option bei Eingangsrechnungen
   updatedAt    DateTime @updatedAt
 }
+
+// Ausfuhranmeldungen (Zoll24): automatisch aus einem Ordner auf dem Mac gelesen
+// und mit den Lexware-Rechnungen abgeglichen.
+model ExportDeclaration {
+  id             String    @id @default(cuid())
+  fileHash       String    @unique
+  fileName       String
+  mrn            String?
+  declaredAt     DateTime?
+  invoiceNumbers String? // Rechnungsnummern laut Anmeldung, kommagetrennt
+  consignee      String?
+  country        String?
+  valueCents     Int       @default(0)
+  invoiceCents   Int? // Summe der gefundenen Lexware-Rechnungen
+  items          String? // JSON: [{ description, quantity, unit, value }]
+  status         String    @default("OK") // OK|CHECK|ERROR|IGNORED
+  note           String?
+  createdAt      DateTime  @default(now())
+  resolvedAt     DateTime?
+
+  @@index([status])
+}

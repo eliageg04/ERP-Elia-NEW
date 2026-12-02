@@ -98,6 +98,19 @@ export async function listVouchers(
   return out;
 }
 
+/** Verkaufsrechnung über die Rechnungsnummer suchen (z. B. aus einer Ausfuhranmeldung). */
+export async function findSalesInvoicesByNumber(cfg: LexwareConfig, voucherNumber: string): Promise<VoucherListEntry[]> {
+  const q = new URLSearchParams({
+    voucherType: "invoice",
+    voucherStatus: "open,paid,paidoff",
+    voucherNumber,
+    size: "25",
+    page: "0",
+  });
+  const data = await lexGet<{ content?: VoucherListEntry[] }>(cfg, `/voucherlist?${q.toString()}`);
+  return (Array.isArray(data.content) ? data.content : []).filter((v) => v?.id);
+}
+
 export type LexwareContact = {
   id: string;
   roles?: { customer?: { number?: number }; vendor?: { number?: number } };

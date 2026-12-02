@@ -165,8 +165,6 @@ export async function getDashboardData(): Promise<DashboardData> {
 
   // --- Was muss ich heute tun? ---
   const todos: DashboardData["todos"] = [];
-  const receiptsToCheck = openPos.filter((po) => ["SHIPPED", "PARTIALLY_RECEIVED", "PARTIALLY_SHIPPED"].includes(po.status)).length;
-  if (receiptsToCheck > 0) todos.push({ label: "Lieferungen prüfen / Wareneingang buchen", count: receiptsToCheck, href: "/goods-receipts" });
   if (toShipCount > 0) todos.push({ label: "Kundenbestellungen versenden", count: toShipCount, href: "/customer-orders?filter=ready" });
   const overdueInvoices = openInvoices.filter((i) => i.dueAt && i.dueAt < now).length;
   if (overdueInvoices > 0) todos.push({ label: "Überfällige Rechnungen klären", count: overdueInvoices, href: "/invoices?filter=overdue" });

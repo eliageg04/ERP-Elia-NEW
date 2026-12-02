@@ -62,11 +62,12 @@ export async function computeWarnings(): Promise<Warning[]> {
       damaged: stats.reduce((a, s) => a + s.damaged, 0),
     };
     const href = `/purchase-orders/${po.id}`;
+    const poLabel = po.supplierOrderNumber ?? po.orderNumber;
     if (po.expectedAt && po.expectedAt < new Date() && totals.arrived < totals.ordered) {
       warnings.push({
         severity: "high",
         category: "Überfällige Lieferung",
-        message: `${po.orderNumber} (${po.supplier.name}) war für ${po.expectedAt.toLocaleDateString("de-DE")} erwartet – ${totals.ordered - totals.arrived} Einheiten offen.`,
+        message: `${poLabel} (${po.supplier.name}) war für ${po.expectedAt.toLocaleDateString("de-DE")} erwartet – ${totals.ordered - totals.arrived} Einheiten offen.`,
         href,
       });
     }
@@ -74,7 +75,7 @@ export async function computeWarnings(): Promise<Warning[]> {
       warnings.push({
         severity: "high",
         category: "Fehlmenge",
-        message: `${po.orderNumber}: ${totals.missing} Einheiten fehlen laut Wareneingang.`,
+        message: `${poLabel}: ${totals.missing} Einheiten fehlen laut Wareneingang.`,
         href,
       });
     }
@@ -82,7 +83,7 @@ export async function computeWarnings(): Promise<Warning[]> {
       warnings.push({
         severity: "medium",
         category: "Beschädigte Ware",
-        message: `${po.orderNumber}: ${totals.damaged} Einheiten beschädigt angekommen.`,
+        message: `${poLabel}: ${totals.damaged} Einheiten beschädigt angekommen.`,
         href,
       });
     }
@@ -90,7 +91,7 @@ export async function computeWarnings(): Promise<Warning[]> {
       warnings.push({
         severity: "medium",
         category: "Mengenabweichung",
-        message: `${po.orderNumber}: ${totals.arrived} angekommen, aber nur ${totals.shipped} als versendet gemeldet.`,
+        message: `${poLabel}: ${totals.arrived} angekommen, aber nur ${totals.shipped} als versendet gemeldet.`,
         href,
       });
     }
@@ -101,15 +102,7 @@ export async function computeWarnings(): Promise<Warning[]> {
       warnings.push({
         severity: "low",
         category: "Fehlendes Tracking",
-        message: `${po.orderNumber}: ${shippedNoTracking.length} Sendung(en) ohne Trackingnummer unterwegs.`,
-        href,
-      });
-    }
-    if (po.status === "ORDERED" && po.orderedAt && daysAgo(po.orderedAt) >= 14 && totals.shipped === 0) {
-      warnings.push({
-        severity: "medium",
-        category: "Keine Bewegung",
-        message: `${po.orderNumber} ist seit ${daysAgo(po.orderedAt)} Tagen bestellt, aber noch nichts versendet.`,
+        message: `${poLabel}: ${shippedNoTracking.length} Sendung(en) ohne Trackingnummer unterwegs.`,
         href,
       });
     }
@@ -117,7 +110,7 @@ export async function computeWarnings(): Promise<Warning[]> {
       warnings.push({
         severity: "low",
         category: "Manueller Status",
-        message: `${po.orderNumber}: Status wurde manuell gesetzt (${po.overrideReason ?? "ohne Begründung"}) – Zahlen weichen ggf. ab.`,
+        message: `${poLabel}: Status wurde manuell gesetzt (${po.overrideReason ?? "ohne Begründung"}) – Zahlen weichen ggf. ab.`,
         href,
       });
     }

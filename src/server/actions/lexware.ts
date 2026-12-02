@@ -7,6 +7,7 @@ import { writeAudit } from "../audit";
 import { runLexwareSync, resolveDoc, setSyncSince, type LineAnswer } from "../services/lexware-autopilot";
 import { parseMoneyToCents } from "../services/importing";
 import { maybeRefreshLexwareStats } from "../services/lexware-stats";
+import { scanExportFolder, setZoll24Folder } from "../services/zoll24";
 import { runAction, str } from "./helpers";
 import type { ActionState } from "@/components/form";
 
@@ -15,6 +16,7 @@ export async function syncLexwareAction(_prev: ActionState, _formData: FormData)
     const user = await requireRole("STAFF");
     const r = await runLexwareSync(user.id);
     await maybeRefreshLexwareStats(true);
+    await scanExportFolder();
     if (r.notes.length > 0) throw new AppError(r.notes.join(" "));
   });
 }
@@ -79,5 +81,34 @@ export async function deleteAliasAction(_prev: ActionState, formData: FormData):
   return runAction(async () => {
     await requireRole("STAFF");
     await db.productAlias.delete({ where: { id: str(formData, "aliasId") } });
+  });
+}
+
+export async function saveZoll24FolderAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireRole("ADMIN");
+    const folder = String(formData.get("folder") ?? "");
+    await setZoll24Folder(folder);
+    await writeAudit({ userId: user.id, entityType: "SETTING", entityId: "zoll24Folder", action: "UPDATE", comment: `Ordner für Ausfuhranmeldungen: ${folder || "(keiner)"}` });
+    if (folder) await scanExportFolder();
+  });
+}
+
+/** Ausfuhranmeldung als geprüft markieren. */
+export async function resolveExportAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireRole("STAFF");
+    const id = str(formData, "id");
+    const ex = await db.exportDeclaration.update({ where: { id }, data: { status: "OK", resolvedAt: new Date() } });
+    await writeAudit({ userId: user.id, entityType: "EXPORT_DECLARATION", entityId: id, action: "UPDATE", comment: `Ausfuhranmeldung ${ex.mrn ?? ex.fileName} als geprüft markiert` });
+  });
+}
+
+/** Ausfuhranmeldung neu einlesen (z. B. nachdem die Rechnung in Lexware korrigiert wurde). */
+export async function retryExportAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireRole("STAFF");
+    await db.exportDeclaration.delete({ where: { id: str(formData, "id") } });
+    await scanExportFolder();
   });
 }
