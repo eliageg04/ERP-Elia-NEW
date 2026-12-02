@@ -18,7 +18,7 @@ import { formatEur, toEurCents, weightedAverageCents } from "@/lib/money";
 import { formatDate, formatNumber } from "@/lib/format";
 import { label } from "@/lib/constants";
 import { PoUploadForm } from "./po-upload-form";
-import { PoDeliveredButton, PoPaidButton } from "./po-card-actions";
+import { PoDeliveredButton, PoPaidButton, PoLineArrival } from "./po-card-actions";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // KI-Analyse von PDF-Rechnungen braucht Zeit
@@ -175,6 +175,7 @@ async function PoCardList({
             const valueEur = po.lines.reduce((a, l) => a + toEurCents(l.lineTotalCents, po.fxRate), 0);
             const paid = Boolean(po.paidAt);
             const st = simpleStatus(po.status, totals.ordered, totals.arrived);
+            const lineStats = new Map((statsMap.get(po.id) ?? []).map((x) => [x.poLineId, x]));
             const fullyArrived = totals.ordered > 0 && totals.arrived >= totals.ordered;
             return (
               <details
@@ -240,8 +241,15 @@ async function PoCardList({
                             <td className="tnum py-1.5 pr-4 text-right">
                               {formatEur(toEurCents(l.unitPriceCents, po.fxRate))}
                             </td>
-                            <td className="tnum py-1.5 text-right font-medium">
+                            <td className="tnum py-1.5 pr-4 text-right font-medium">
                               {formatEur(toEurCents(l.lineTotalCents, po.fxRate))}
+                            </td>
+                            <td className="py-1.5 text-right">
+                              <PoLineArrival
+                                lineId={l.id}
+                                ordered={l.qtyOrdered}
+                                open={Math.max(0, l.qtyOrdered - (lineStats.get(l.id)?.arrived ?? 0))}
+                              />
                             </td>
                           </tr>
                         ))}
@@ -258,7 +266,7 @@ async function PoCardList({
 
                   {!fullyArrived && po.lines.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 rounded-lg bg-canvas/70 p-3">
-                      <PoDeliveredButton poId={po.id} />
+                      {po.lines.length > 1 && <PoDeliveredButton poId={po.id} />}
                       <PoPaidButton poId={po.id} paid={paid} />
                     </div>
                   )}

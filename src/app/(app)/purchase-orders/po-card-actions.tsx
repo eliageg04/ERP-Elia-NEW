@@ -1,7 +1,7 @@
 "use client";
 
 import { ActionForm, ActionButton, Field, Input, Select, SubmitButton } from "@/components/form";
-import { addPoTrackingAction, markPoDeliveredAction, markPoPaidAction } from "@/server/actions/purchase-orders";
+import { addPoTrackingAction, markPoDeliveredAction, markPoLineDeliveredAction, markPoPaidAction } from "@/server/actions/purchase-orders";
 import { CARRIERS, label } from "@/lib/constants";
 
 /** Step 2: Rechnung wirklich bezahlt (Klick auf den Badge nimmt es zurück). */
@@ -51,5 +51,29 @@ export function PoDeliveredButton({ poId }: { poId: string }) {
     >
       ✓ Angekommen – ins Lager
     </ActionButton>
+  );
+}
+
+/** Eine Position abhaken: Menge (Standard: alles Offene) kommt ins Lager. */
+export function PoLineArrival({ lineId, open, ordered }: { lineId: string; open: number; ordered: number }) {
+  if (open <= 0) {
+    return <span className="text-xs font-medium text-ok">✓ angekommen</span>;
+  }
+  return (
+    <ActionForm action={markPoLineDeliveredAction} className="flex items-center justify-end gap-1.5">
+      <input type="hidden" name="lineId" value={lineId} />
+      {ordered > 1 && (
+        <input
+          type="number"
+          name="qty"
+          min={1}
+          max={open}
+          defaultValue={open}
+          aria-label="Angekommene Menge"
+          className="w-14 rounded-md border border-border-strong bg-surface px-1.5 py-1 text-right text-sm"
+        />
+      )}
+      <SubmitButton size="sm">✓ angekommen</SubmitButton>
+    </ActionForm>
   );
 }

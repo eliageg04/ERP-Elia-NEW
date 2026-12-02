@@ -12,8 +12,8 @@ import {
   cancelPoAction,
   updatePoHeaderAction,
   markPoDeliveredAction,
-  markPoLineDeliveredAction,
 } from "@/server/actions/purchase-orders";
+import { PoLineArrival } from "../po-card-actions";
 import { PoForm } from "../po-form";
 import { AddPoLineForm, PoLineEditor } from "./panels";
 
@@ -160,15 +160,7 @@ export default async function PurchaseOrderDetailPage({ params }: { params: Prom
                         </Td>
                         <Td align="right">
                           <div className="flex flex-wrap items-center justify-end gap-1">
-                            {editable && lineOpen > 0 && po.lines.length > 1 && (
-                              <ActionButton
-                                action={markPoLineDeliveredAction}
-                                hiddenFields={{ lineId: l.id }}
-                                confirmMessage={`${lineOpen} × ${l.product.name} angekommen und ins Lager buchen?`}
-                              >
-                                ✓ angekommen
-                              </ActionButton>
-                            )}
+                            {editable && <PoLineArrival lineId={l.id} open={lineOpen} ordered={l.qtyOrdered} />}
                             {editable && (
                               <PoLineEditor
                                 line={{

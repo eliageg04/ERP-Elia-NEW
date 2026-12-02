@@ -914,11 +914,16 @@ export async function markPoLineDeliveredAction(_prev: ActionState, formData: Fo
     const stat = (await getPoLineStats(po.id)).find((s) => s.poLineId === lineId);
     const open = stat ? stat.ordered - stat.arrived : line.qtyOrdered;
     if (open <= 0) throw new AppError("Diese Position ist schon vollständig im Bestand.");
+    // Teillieferung: angekommene Menge (Standard: alles Offene)
+    const wanted = optNum(formData, "qty");
+    const qty = wanted === null ? open : Math.round(wanted);
+    if (!(qty > 0)) throw new AppError("Bitte eine Menge größer 0 angeben.");
+    if (qty > open) throw new AppError(`Es sind nur noch ${open} offen.`);
     const openShipment = po.shipments.find((s) => s.status !== "ARRIVED") ?? po.shipments[0] ?? null;
     await postGoodsReceipt({
       purchaseOrderId: po.id,
       shipmentId: openShipment?.id ?? null,
-      items: [{ poLineId: lineId, qtyReceived: open }],
+      items: [{ poLineId: lineId, qtyReceived: qty }],
       userId: user.id,
     });
   });
