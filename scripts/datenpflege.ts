@@ -159,6 +159,7 @@ async function main() {
     const replace = openPos.filter((po) => po.goodsReceipts.length === 0);
     for (const po of kept) {
       const numbers = new Set((po.supplierOrderNumber ?? "").split(",").map((s) => s.trim()).filter(Boolean));
+      const matched: Array<{ date: Date | null; paid: boolean }> = [];
       for (const line of po.lines) {
         let left = line.qtyOrdered;
         for (const r of rows) {
@@ -170,10 +171,19 @@ async function main() {
           r.qty -= take;
           left -= take;
           if (r.invoice) numbers.add(r.invoice);
+          matched.push({ date: r.date, paid: r.paid });
         }
       }
       if (numbers.size > 0) {
-        await db.purchaseOrder.update({ where: { id: po.id }, data: { supplierOrderNumber: [...numbers].join(", ") } });
+        const dates = matched.map((m) => m.date).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime());
+        await db.purchaseOrder.update({
+          where: { id: po.id },
+          data: {
+            supplierOrderNumber: [...numbers].join(", "),
+            ...(dates[0] ? { orderedAt: dates[0] } : {}),
+            ...(!po.paidAt && matched.length > 0 && matched.every((m) => m.paid) ? { paidAt: dates[0] ?? new Date() } : {}),
+          },
+        });
       }
     }
     // Ersetzbare Bestellungen löschen (keine Sendungen/Eingänge dran)
