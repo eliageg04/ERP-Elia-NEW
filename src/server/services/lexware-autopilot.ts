@@ -584,7 +584,7 @@ async function bookedByHand(number: string | null): Promise<boolean> {
   const nr = number?.trim();
   if (!nr || nr.length < 3) return false;
   const candidates = await db.inventoryTransaction.findMany({
-    where: { refType: "BUCHUNG", note: { contains: nr } },
+    where: { refType: { in: ["BUCHUNG", "MANUAL"] }, note: { contains: nr } },
     select: { note: true },
     take: 20,
   });
