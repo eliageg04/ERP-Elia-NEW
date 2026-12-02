@@ -33,13 +33,19 @@ async function throttle() {
   lastCallAt = Date.now();
 }
 
-async function lexFetch(cfg: LexwareConfig, path: string, accept: string): Promise<Response> {
+async function lexFetch(cfg: LexwareConfig, path: string, accept: string, jsonBody?: unknown): Promise<Response> {
   for (let attempt = 0; attempt < 4; attempt++) {
     await throttle();
     let res: Response;
     try {
       res = await fetch(cfg.baseUrl + path, {
-        headers: { Authorization: `Bearer ${cfg.apiKey}`, Accept: accept },
+        method: jsonBody === undefined ? "GET" : "POST",
+        headers: {
+          Authorization: `Bearer ${cfg.apiKey}`,
+          Accept: accept,
+          ...(jsonBody === undefined ? {} : { "Content-Type": "application/json" }),
+        },
+        body: jsonBody === undefined ? undefined : JSON.stringify(jsonBody),
       });
     } catch {
       throw new AppError("Lexware ist nicht erreichbar – bitte später erneut versuchen.");
@@ -50,7 +56,11 @@ async function lexFetch(cfg: LexwareConfig, path: string, accept: string): Promi
     }
     if (res.status === 401) throw new AppError("Lexware: API-Schlüssel ungültig oder abgelaufen (401). Bitte in den Einstellungen prüfen.");
     if (res.status === 403) throw new AppError("Lexware: Zugriff verweigert (403) – der API-Schlüssel hat nicht die nötigen Berechtigungen.");
-    if (!res.ok) throw new AppError(`Lexware-API-Fehler (HTTP ${res.status}) bei ${path.split("?")[0]}.`);
+    if (!res.ok) {
+      // Bei Schreibzugriffen die Begründung von Lexware mitgeben (z. B. fehlendes Pflichtfeld)
+      const detail = jsonBody === undefined ? "" : ` ${(await res.text().catch(() => "")).slice(0, 300)}`;
+      throw new AppError(`Lexware-API-Fehler (HTTP ${res.status}) bei ${path.split("?")[0]}.${detail}`);
+    }
     return res;
   }
   throw new AppError("Lexware: Anfragelimit erreicht – der nächste Abgleich holt den Rest.");
@@ -211,4 +221,87 @@ export async function uploadVoucherToLexware(
   } catch {
     return { ok: false, error: "Lexware nicht erreichbar" };
   }
+}
+
+// ---------- Schreibzugriffe für die Ausfuhr-Automatik ----------
+
+export type LexwareAddress = {
+  contactId?: string;
+  name?: string;
+  supplement?: string;
+  street?: string;
+  zip?: string;
+  city?: string;
+  countryCode?: string;
+};
+
+export type LexwareInvoiceDetail = LexwareInvoice & {
+  address?: LexwareAddress;
+  totalPrice?: { totalNetAmount?: number; totalGrossAmount?: number };
+};
+
+export type NewInvoiceLine = { name: string; quantity: number; unitName: string; netAmount: number };
+
+/** Abgeschlossene Ausfuhr-Rechnung (steuerfrei, Drittland) anlegen. Rückgabe: Lexware-ID. */
+export async function createExportInvoice(
+  cfg: LexwareConfig,
+  params: { contactId: string; date: Date; lines: NewInvoiceLine[] }
+): Promise<string> {
+  const d = params.date;
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const off = -d.getTimezoneOffset();
+  const zone = `${off < 0 ? "-" : "+"}${String(Math.floor(Math.abs(off) / 60)).padStart(2, "0")}:${String(Math.abs(off) % 60).padStart(2, "0")}`;
+  const body = {
+    address: { contactId: params.contactId },
+    voucherDate: `${day}T00:00:00.000${zone}`,
+    title: "Rechnung",
+    introduction: "Unsere Lieferungen/Leistungen stellen wir Ihnen wie folgt in Rechnung.",
+    remark: "Vielen Dank für die gute Zusammenarbeit.",
+    lineItems: params.lines.map((l) => ({
+      type: "custom",
+      name: l.name,
+      quantity: l.quantity,
+      unitName: l.unitName,
+      unitPrice: { currency: "EUR", netAmount: l.netAmount, taxRatePercentage: 0 },
+    })),
+    totalPrice: { currency: "EUR" },
+    taxConditions: { taxType: "thirdPartyCountryDelivery", taxTypeNote: "Steuerfreie Ausfuhrlieferung" },
+    paymentConditions: { paymentTermLabel: "Payment right away", paymentTermDuration: 30 },
+    shippingConditions: { shippingType: "none" },
+  };
+  const res = await lexFetch(cfg, "/invoices?finalize=true", "application/json", body);
+  const data = (await res.json()) as { id?: string };
+  if (!data.id) throw new AppError("Lexware hat die Rechnung angelegt, aber keine ID zurückgegeben – bitte in Lexware prüfen.");
+  return data.id;
+}
+
+export function getInvoiceDetail(cfg: LexwareConfig, id: string) {
+  return lexGet<LexwareInvoiceDetail>(cfg, `/invoices/${encodeURIComponent(id)}`);
+}
+
+/** PDF einer abgeschlossenen Rechnung. */
+export async function getInvoicePdf(cfg: LexwareConfig, id: string): Promise<Buffer> {
+  const doc = await lexGet<{ documentFileId?: string }>(cfg, `/invoices/${encodeURIComponent(id)}/document`);
+  if (!doc.documentFileId) throw new AppError("Lexware hat kein Rechnungs-PDF geliefert.");
+  const res = await lexFetch(cfg, `/files/${encodeURIComponent(doc.documentFileId)}`, "application/pdf");
+  return Buffer.from(await res.arrayBuffer());
+}
+
+/** Rechnungen eines Kontakts ab einem Datum (für die Doppelt-Prüfung). */
+export async function listInvoicesForContact(
+  cfg: LexwareConfig,
+  contactId: string,
+  voucherDateFrom: string
+): Promise<VoucherListEntry[]> {
+  const q = new URLSearchParams({
+    voucherType: "invoice",
+    voucherStatus: "open,paid,paidoff",
+    contactId,
+    voucherDateFrom,
+    size: "25",
+    page: "0",
+    sort: "voucherDate,DESC",
+  });
+  const data = await lexGet<{ content?: VoucherListEntry[] }>(cfg, `/voucherlist?${q.toString()}`);
+  return (Array.isArray(data.content) ? data.content : []).filter((v) => v?.id);
 }

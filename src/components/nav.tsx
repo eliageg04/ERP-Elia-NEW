@@ -12,6 +12,7 @@ import {
   Users,
   ClipboardList,
   Truck,
+  Send,
   Inbox,
   RefreshCw,
   Settings,
@@ -50,6 +51,7 @@ const NAV: NavGroup[] = [
       { href: "/customers", label: "Kunden", icon: Users },
       { href: "/customer-orders", label: "Bestellungen", icon: ClipboardList },
       { href: "/shipments", label: "Versand", icon: Truck },
+      { href: "/ausfuhr", label: "Ausfuhr (Zoll24)", icon: Send },
     ],
   },
   {

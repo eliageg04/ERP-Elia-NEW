@@ -121,3 +121,43 @@ export function extractInvoiceFromPdf(pdf: Buffer, mediaType = "application/pdf"
       "Nicht erkennbare Felder auf null setzen – nichts erfinden."
   );
 }
+
+/**
+ * Freien Text (z. B. eine diktierte Anweisung) mit Claude in strukturierte
+ * Daten nach `schema` übersetzen. Gleiche Fehlerbehandlung wie beim Beleg-Lesen.
+ */
+export async function understandTextWithClaude<S extends z.ZodType>(
+  schema: S,
+  instruction: string,
+  text: string
+): Promise<z.infer<S>> {
+  const apiKey = await getAiApiKey();
+  if (!apiKey) {
+    throw new AppError(
+      "Für die Spracheingabe wird ein Anthropic-API-Schlüssel benötigt. " +
+        "Bitte unter Einstellungen → Integrationen → KI-Rechnungserkennung hinterlegen (console.anthropic.com)."
+    );
+  }
+  const client = new Anthropic({ apiKey, timeout: 55_000, maxRetries: 1 });
+  let response;
+  try {
+    response = await client.beta.messages.parse({
+      model: "claude-opus-5-5",
+      max_tokens: 8000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { format: betaZodOutputFormat(schema) },
+      system: instruction,
+      messages: [{ role: "user", content: [{ type: "text", text }] }],
+    });
+  } catch (err) {
+    if (err instanceof Anthropic.AuthenticationError) throw new AppError("KI: Der Anthropic-API-Schlüssel ist ungültig.");
+    if (err instanceof Anthropic.RateLimitError) throw new AppError("KI: Anfragelimit erreicht – bitte kurz warten und erneut versuchen.");
+    if (err instanceof Anthropic.APIError) throw new AppError(`KI-Anfrage fehlgeschlagen (${err.status ?? "API-Fehler"}).`);
+    throw new AppError("KI: Zeitüberschreitung oder Netzwerkfehler – bitte erneut versuchen.");
+  }
+  if (response.stop_reason === "refusal" || !response.parsed_output) {
+    throw new AppError("Die Anweisung konnte nicht verstanden werden – bitte anders formulieren.");
+  }
+  return response.parsed_output as z.infer<S>;
+}
