@@ -79,7 +79,7 @@ export async function globalSearch(query: string, limit = 8): Promise<SearchResu
   for (const po of pos) {
     results.push({
       type: "Einkauf",
-      title: po.orderNumber,
+      title: po.supplierOrderNumber ?? po.orderNumber,
       subtitle: po.supplier.name,
       href: `/purchase-orders/${po.id}`,
     });

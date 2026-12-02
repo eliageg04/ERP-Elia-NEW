@@ -191,7 +191,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
                       <Tr key={l.id}>
                         <Td>
                           <Link href={`/purchase-orders/${l.purchaseOrderId}`} className="font-medium hover:text-accent">
-                            {l.purchaseOrder.orderNumber}
+                            {l.purchaseOrder.supplierOrderNumber ?? l.purchaseOrder.orderNumber}
                           </Link>
                         </Td>
                         <Td>
@@ -280,7 +280,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
                       <Td>
                         {lot.poLine ? (
                           <Link href={`/purchase-orders/${lot.poLine.purchaseOrderId}`} className="hover:text-accent">
-                            {lot.poLine.purchaseOrder.orderNumber} · {lot.poLine.purchaseOrder.supplier.name}
+                            {lot.poLine.purchaseOrder.supplierOrderNumber ?? lot.poLine.purchaseOrder.orderNumber} · {lot.poLine.purchaseOrder.supplier.name}
                           </Link>
                         ) : (
                           <span className="text-ink-tertiary">Manuelle Korrektur</span>

@@ -64,7 +64,7 @@ export default async function MovementsPage({
             id: true,
             receiptNumber: true,
             purchaseOrderId: true,
-            purchaseOrder: { select: { orderNumber: true } },
+            purchaseOrder: { select: { orderNumber: true, supplierOrderNumber: true } },
           },
         })
       : Promise.resolve([]),
@@ -84,7 +84,7 @@ export default async function MovementsPage({
   for (const r of receipts) {
     refLinks.set(`GOODS_RECEIPT:${r.id}`, {
       href: `/purchase-orders/${r.purchaseOrderId}`,
-      text: `${r.receiptNumber} · ${r.purchaseOrder.orderNumber}`,
+      text: `${r.receiptNumber} · ${r.purchaseOrder.supplierOrderNumber ?? r.purchaseOrder.orderNumber}`,
     });
   }
   for (const s of shipments) {

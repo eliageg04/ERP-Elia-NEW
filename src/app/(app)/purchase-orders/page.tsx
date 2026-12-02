@@ -340,7 +340,7 @@ async function ProductView() {
       supplierId: l.purchaseOrder.supplierId,
       supplierName: l.purchaseOrder.supplier.name,
       poId: l.purchaseOrderId,
-      poNumber: l.purchaseOrder.orderNumber,
+      poNumber: l.purchaseOrder.supplierOrderNumber ?? l.purchaseOrder.orderNumber,
       poStatus: l.purchaseOrder.status,
       qty: l.qtyOrdered,
       unitEur,
@@ -406,7 +406,7 @@ async function ProductView() {
                 <THead>
                   <tr>
                     <Th>Lieferant</Th>
-                    <Th>Bestellung</Th>
+                    <Th>Rechnung</Th>
                     <Th>Status</Th>
                     <Th align="right">Menge</Th>
                     <Th align="right">EK/Basiseinheit (EUR)</Th>

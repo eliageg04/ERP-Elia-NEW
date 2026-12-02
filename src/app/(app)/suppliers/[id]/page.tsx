@@ -108,7 +108,7 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
               <Table className="border-0">
                 <THead>
                   <tr>
-                    <Th>Nummer</Th>
+                    <Th>Rechnung</Th>
                     <Th>Status</Th>
                     <Th>Datum</Th>
                     <Th align="right">Wert</Th>
@@ -122,12 +122,10 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
                       <Tr key={o.id} muted={o.status === "CANCELLED"}>
                         <Td>
                           <Link href={`/purchase-orders/${o.id}`} className="font-medium hover:text-accent">
-                            {o.orderNumber}
+                            {o.supplierOrderNumber ?? o.orderNumber}
                           </Link>
-                          {o.supplierOrderNumber && (
-                            <span className="block text-xs text-ink-tertiary">
-                              Händler-Nr: {o.supplierOrderNumber}
-                            </span>
+                          {!o.supplierOrderNumber && (
+                            <span className="block text-xs text-warn">Rechnungsnummer fehlt</span>
                           )}
                         </Td>
                         <Td><StatusBadge status={o.status} /></Td>
