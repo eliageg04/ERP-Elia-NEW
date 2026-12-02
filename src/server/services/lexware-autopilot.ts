@@ -161,17 +161,24 @@ async function doSync(userId: string | null): Promise<SyncResult> {
           unit: li.unitName ?? null,
           unitNetCents: li.unitPrice?.netAmount != null ? Math.round(li.unitPrice.netAmount * 100) : null,
         }));
+      const saleNumber = inv.voucherNumber ?? v.voucherNumber ?? null;
+      const alreadyBooked = await bookedByHand(saleNumber);
       await db.lexwareDoc.create({
         data: {
           lexwareId: v.id,
           kind: "SALE",
-          number: inv.voucherNumber ?? v.voucherNumber ?? null,
+          number: saleNumber,
           date: lexDate(inv.voucherDate ?? v.voucherDate),
           contactName: inv.address?.name ?? v.contactName ?? null,
           totalCents: Math.round((v.totalAmount ?? 0) * 100),
           paid: ["paid", "paidoff"].includes(v.voucherStatus),
-          status: lines.length > 0 ? "OPEN" : "SKIPPED",
-          note: lines.length > 0 ? null : "Keine Artikelpositionen",
+          status: alreadyBooked ? "DONE" : lines.length > 0 ? "OPEN" : "SKIPPED",
+          resolvedAt: alreadyBooked ? new Date() : null,
+          note: alreadyBooked
+            ? "Schon von Hand gebucht (Buchungsliste)"
+            : lines.length > 0
+              ? null
+              : "Keine Artikelpositionen",
           lines: { create: lines },
         },
       });
@@ -204,6 +211,29 @@ async function doSync(userId: string | null): Promise<SyncResult> {
         await db.lexwareDoc.create({ data: { ...base, status: "SKIPPED", note: "Kein Wareneinkauf" } });
         result.skipped++;
         continue;
+      }
+      if (await bookedByHand(base.number)) {
+        await db.lexwareDoc.create({
+          data: { ...base, status: "DONE", resolvedAt: new Date(), note: "Schon von Hand gebucht (Buchungsliste)" },
+        });
+        result.skipped++;
+        continue;
+      }
+      // Schon als Vorbestellung im ERP (gleiche Rechnungsnummer)? Dann nicht erneut fragen.
+      if (base.number) {
+        const po = await db.purchaseOrder.findFirst({
+          where: { supplierOrderNumber: base.number, status: { not: "CANCELLED" } },
+        });
+        if (po) {
+          if (base.paid && !po.paidAt) {
+            await db.purchaseOrder.update({ where: { id: po.id }, data: { paidAt: base.date ?? new Date() } });
+          }
+          await db.lexwareDoc.create({
+            data: { ...base, status: "DONE", resolvedAt: new Date(), note: `Gehört zu Vorbestellung ${base.number}` },
+          });
+          result.skipped++;
+          continue;
+        }
       }
       const fileId = voucher.files?.[0];
       if (!fileId) {
@@ -544,6 +574,23 @@ async function linkInvoiceToExistingPo(
       paidAt: po.paidAt ?? (doc.paid ? doc.date ?? new Date() : null),
     },
   });
+}
+
+/**
+ * Wurde diese Rechnung schon von Hand gebucht? (Buchungsliste/Schnellbuchung mit der
+ * Rechnungsnummer in der Notiz, z. B. „Verkauf RE1061 …“) – schützt vor Doppelbuchung.
+ */
+async function bookedByHand(number: string | null): Promise<boolean> {
+  const nr = number?.trim();
+  if (!nr || nr.length < 3) return false;
+  const candidates = await db.inventoryTransaction.findMany({
+    where: { refType: "BUCHUNG", note: { contains: nr } },
+    select: { note: true },
+    take: 20,
+  });
+  const escaped = nr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(^|[^A-Za-z0-9])${escaped}($|[^A-Za-z0-9])`);
+  return candidates.some((c) => re.test(c.note ?? ""));
 }
 
 /** Hat die Position einen Vorschlag, der ohne Rückfrage gebucht werden kann? */

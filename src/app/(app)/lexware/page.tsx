@@ -252,6 +252,9 @@ export default async function LexwarePage() {
               <Field label="API-Schlüssel aus Lexware" className="min-w-[280px] flex-1">
                 <Input name="apiKey" type="password" autoComplete="off" required placeholder="Schlüssel einfügen" />
               </Field>
+              <Field label="Rechnungen ab" hint="Ältere sind schon im Bestand">
+                <Input type="date" name="since" defaultValue={since} required className="w-44" />
+              </Field>
               <SubmitButton>Verbinden</SubmitButton>
             </ActionForm>
           ) : (

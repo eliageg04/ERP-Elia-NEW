@@ -11,6 +11,8 @@ import { db } from "../db";
 const KEEP = 30;
 const SETTING = "lastBackupAt";
 const backupDir = () => path.join(process.cwd(), "backups");
+// Nur die täglichen Sicherungen (erp-JJJJ-…); Sicherungen der Skripte bleiben unangetastet
+const isDaily = (f: string) => /^erp-\d{4}-\d{2}-\d{2}T[\d-]+\.db$/.test(f);
 
 export function backupsSupported() {
   return (process.env.DATABASE_URL ?? "").startsWith("file:");
@@ -25,7 +27,7 @@ export async function createBackup(): Promise<string> {
   if (existsSync(target)) return target;
   await db.$executeRawUnsafe(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
   const files = readdirSync(dir)
-    .filter((f) => f.startsWith("erp-") && f.endsWith(".db"))
+    .filter(isDaily)
     .sort()
     .reverse();
   for (const old of files.slice(KEEP)) unlinkSync(path.join(dir, old));
@@ -62,7 +64,7 @@ export function listBackups(): Array<{ name: string; at: Date }> {
   const dir = backupDir();
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
-    .filter((f) => f.startsWith("erp-") && f.endsWith(".db"))
+    .filter(isDaily)
     .sort()
     .reverse()
     .map((name) => {

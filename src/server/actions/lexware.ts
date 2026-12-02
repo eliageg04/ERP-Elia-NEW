@@ -137,6 +137,8 @@ export async function connectLexwareAction(_prev: ActionState, formData: FormDat
       create: { provider: "LEXWARE", enabled: true, mode: "LIVE", config },
       update: { enabled: true, config },
     });
+    const since = str(formData, "since");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(since)) await setSyncSince(since);
     await writeAudit({ userId: user.id, entityType: "INTEGRATION", entityId: "LEXWARE", action: "UPDATE", comment: `Lexware verbunden (${company})` });
     // Erster Abgleich läuft im Hintergrund weiter
     void runLexwareSync(user.id).then(() => maybeRefreshLexwareStats(true)).catch(() => undefined);
