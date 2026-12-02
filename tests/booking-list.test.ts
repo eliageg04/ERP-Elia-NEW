@@ -75,3 +75,22 @@ describe("resolveBookings", () => {
     expect(rows[7].error).toMatch(/nicht im ERP/);
   });
 });
+
+describe("Schutz vor Doppelbuchung", () => {
+  it("findet Belegnummern in Notizen", async () => {
+    const { refTokens } = await import("@/lib/booking-list");
+    expect(refTokens("Verkauf RE1061 an Kunde A (Lexware)")).toEqual(["RE1061"]);
+    expect(refTokens("Einkauf Lieferant 29879, RE-77/2026")).toEqual(["29879", "RE-77/2026"]);
+    expect(refTokens("Anfangsbestand zum 2026-12-02")).toEqual([]);
+  });
+
+  it("sperrt Zeilen, deren Beleg beim selben Produkt schon gebucht ist", () => {
+    const rows = resolveBookings(
+      "Flagship Football 2026 Case; -1; ; Verkauf RE1001\nChrome Boxing 2024 Case; -1; ; Verkauf RE1001",
+      products,
+      new Set(["p1|RE1001"])
+    );
+    expect(rows[0].error).toMatch(/Schon gebucht \(RE1001\)/);
+    expect(rows[1].error).toBeNull(); // anderes Produkt, gleiche Rechnung → erlaubt
+  });
+});

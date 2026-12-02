@@ -7,6 +7,7 @@ import { writeAudit } from "../audit";
 import { getStockMap, postInbound, postOutbound } from "../services/inventory";
 import { findOrCreateProduct } from "../services/matching";
 import { resolveBookings, type ParsedBooking } from "@/lib/booking-list";
+import { bookedRefs } from "../services/booked-refs";
 import { runAction, str, optStr, num } from "./helpers";
 import type { ActionState } from "@/components/form";
 
@@ -66,7 +67,7 @@ export async function bookListAction(_prev: ActionState, formData: FormData): Pr
     const user = await requireRole("STAFF");
     const text = str(formData, "text");
     if (!text) throw new AppError("Bitte zuerst die Buchungsliste einfügen.");
-    const rows: ParsedBooking[] = resolveBookings(text, await bookingProducts());
+    const rows: ParsedBooking[] = resolveBookings(text, await bookingProducts(), await bookedRefs());
     if (rows.length === 0) throw new AppError("Keine Buchungszeile erkannt.");
     const bad = rows.filter((r) => r.error);
     if (bad.length > 0) {

@@ -33,13 +33,22 @@ const eur = (cents: number) =>
  * Buchungsliste einfügen: Text aus dem Chat (oder selbst getippt) →
  * Vorschau mit Prüfung → ein Klick bucht alles.
  */
-export function BookingListPanel({ products, open: initiallyOpen = false }: { products: BookingProduct[]; open?: boolean }) {
+export function BookingListPanel({
+  products,
+  booked,
+  open: initiallyOpen = false,
+}: {
+  products: BookingProduct[];
+  booked: string[];
+  open?: boolean;
+}) {
+  const bookedSet = useMemo(() => new Set(booked), [booked]);
   const [open, setOpen] = useState(initiallyOpen);
   const [text, setText] = useState("");
   const [done, setDone] = useState<number | null>(null);
   const [state, action] = useActionState(bookListAction, null);
   const lastState = useRef(state);
-  const rows = useMemo(() => resolveBookings(text, products), [text, products]);
+  const rows = useMemo(() => resolveBookings(text, products, bookedSet), [text, products, bookedSet]);
   const errors = rows.filter((r) => r.error).length;
 
   useEffect(() => {

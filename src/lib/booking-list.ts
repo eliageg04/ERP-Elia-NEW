@@ -144,13 +144,34 @@ export function matchProduct<P extends { name: string }>(name: string, products:
   return partial.length === 1 ? partial[0] : null;
 }
 
-/** Zeilen den Produkten zuordnen und prüfen (Bestand reicht? EK vorhanden?). */
-export function resolveBookings(text: string, products: BookingProduct[]): ParsedBooking[] {
+/**
+ * Belegnummern aus einer Notiz (z. B. „Verkauf RE1061 ACM“ → RE1061, „Kossmann 29879“ → 29879).
+ * Dient dem Schutz vor doppelt eingefügten Buchungen.
+ */
+export function refTokens(note: string | null | undefined): string[] {
+  if (!note) return [];
+  return note
+    .split(/[\s,;·()]+/)
+    .map((t) => t.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, ""))
+    .filter((t) => (/\d/.test(t) && /[A-Za-z]/.test(t) && t.length >= 4) || /^\d{5,}$/.test(t))
+    .map((t) => t.toUpperCase());
+}
+
+/** Zeilen den Produkten zuordnen und prüfen (Bestand reicht? EK vorhanden? schon gebucht?). */
+export function resolveBookings(
+  text: string,
+  products: BookingProduct[],
+  booked: Set<string> = new Set() // „produktId|BELEGNUMMER“ bereits gebuchter Bewegungen
+): ParsedBooking[] {
   const running = new Map(products.map((p) => [p.id, p.onHand]));
   return parseBookingText(text).map((row) => {
     const product = matchProduct(row.name, products);
     let error = row.error;
     let isNew = false;
+    if (!error && product) {
+      const dup = refTokens(row.note).find((t) => booked.has(`${product.id}|${t}`));
+      if (dup) error = `Schon gebucht (${dup}) – Zeile löschen, wenn sie doppelt ist.`;
+    }
     if (!error && row.qty < 0) {
       if (!product) error = "Produkt nicht im ERP gefunden – Namen wie im Bestand schreiben.";
       else {
