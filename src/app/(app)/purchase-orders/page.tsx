@@ -19,6 +19,7 @@ import { formatDate, formatNumber } from "@/lib/format";
 import { label } from "@/lib/constants";
 import { PoUploadForm } from "./po-upload-form";
 import { PoDeliveredButton, PoPaidButton, PoLineArrival } from "./po-card-actions";
+import { TableSearch } from "@/components/table-search";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // KI-Analyse von PDF-Rechnungen braucht Zeit
@@ -27,7 +28,7 @@ export const metadata = { title: "Vorbestellungen" };
 export default async function PurchaseOrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; status?: string; supplierId?: string }>;
+  searchParams: Promise<{ view?: string }>;
 }) {
   const params = await searchParams;
   const view = params.view === "product" ? "product" : "supplier";
@@ -44,37 +45,29 @@ export default async function PurchaseOrdersPage({
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Vorbestellungen"
-        subtitle="Was du bei Großhändlern gekauft hast und was noch kommt. Ist Ware da: „Angekommen“ klicken – sie wandert ins Lager."
+        subtitle="Was bestellt ist und noch kommt. Kommt Ware an: bei der Position „✓ angekommen“ klicken – sie geht ins Lager."
         actions={
           <LinkButton href="/purchase-orders/new" variant="primary">
-            Neue Bestellung
+            Neue Vorbestellung
           </LinkButton>
         }
       />
 
-      <PoUploadForm suppliers={suppliers} aiEnabled={aiEnabled} />
+      {aiEnabled && <PoUploadForm suppliers={suppliers} aiEnabled={aiEnabled} />}
 
-      {/* Ansicht umschalten */}
-      <div className="flex flex-wrap items-center gap-2">
-        <Link
-          href="/purchase-orders"
-          className={buttonClass(view === "supplier" ? "primary" : "secondary", "sm")}
-        >
-          Bestellungen
-        </Link>
-        <Link
-          href="/purchase-orders?view=product"
-          className={buttonClass(view === "product" ? "primary" : "secondary", "sm")}
-        >
-          Nach Produkt (Ø-EK)
-        </Link>
+      {view === "supplier" ? <PoList /> : <ProductView />}
+
+      <div className="text-sm">
+        {view === "supplier" ? (
+          <Link href="/purchase-orders?view=product" className="text-ink-tertiary hover:text-accent">
+            Ansicht nach Produkt (Ø-EK je Produkt) →
+          </Link>
+        ) : (
+          <Link href="/purchase-orders" className="text-ink-tertiary hover:text-accent">
+            ← Zurück zur Liste nach Rechnungen
+          </Link>
+        )}
       </div>
-
-      {view === "supplier" ? (
-        <PoCardList supplierId={params.supplierId} suppliers={suppliers} />
-      ) : (
-        <ProductView />
-      )}
     </div>
   );
 }
@@ -93,202 +86,111 @@ function simpleStatus(
   return { text: "Unterwegs", tone: "blue", edge: "#8ab4f8" };
 }
 
-// ---------- Ansicht: Bestellkarten ----------
+// ---------- Ansicht: Rechnungen (kompakt, jede Position direkt abhakbar) ----------
 
-async function PoCardList({
-  supplierId,
-  suppliers,
-}: {
-  supplierId?: string;
-  suppliers: Array<{ id: string; name: string }>;
-}) {
-  const pos = await db.purchaseOrder.findMany({
-    where: {
-      ...(supplierId ? { supplierId } : {}),
-      status: { not: "CANCELLED" },
-    },
+type PoWithLines = Awaited<ReturnType<typeof loadPos>>[number];
+
+function loadPos() {
+  return db.purchaseOrder.findMany({
+    where: { status: { not: "CANCELLED" } },
     include: {
       supplier: true,
       lines: { include: { product: true }, orderBy: { position: "asc" } },
     },
     orderBy: [{ orderedAt: "desc" }, { createdAt: "desc" }],
-    take: 200,
+    take: 300,
   });
+}
 
-  // Zeilen-Statistiken für alle Bestellungen in EINER Abfrage
+async function PoList() {
+  const pos = await loadPos();
   const statsMap = await getPoLineStatsBulk(pos.map((po) => po.id));
-  const totalsByPo = new Map<string, { ordered: number; shipped: number; arrived: number }>();
-  for (const po of pos) {
-    const stats = statsMap.get(po.id) ?? [];
-    totalsByPo.set(po.id, {
-      ordered: stats.reduce((a, s) => a + s.ordered, 0),
-      shipped: stats.reduce((a, s) => a + s.shipped, 0),
-      arrived: stats.reduce((a, s) => a + s.arrived, 0),
-    });
-  }
+  const arrivedOf = (poId: string, lineId: string) =>
+    (statsMap.get(poId) ?? []).find((x) => x.poLineId === lineId)?.arrived ?? 0;
+  const openUnits = (po: PoWithLines) =>
+    po.lines.reduce((a, l) => a + Math.max(0, l.qtyOrdered - arrivedOf(po.id, l.id)), 0);
 
-  // Offenes zuerst, Angekommenes danach
-  const isDone = (id: string) => {
-    const t = totalsByPo.get(id);
-    return !!t && t.ordered > 0 && t.arrived >= t.ordered;
+  const open = pos.filter((po) => po.lines.length === 0 || openUnits(po) > 0);
+  const done = pos.filter((po) => po.lines.length > 0 && openUnits(po) === 0);
+
+  const row = (po: PoWithLines, isOpen: boolean) => {
+    const valueEur = po.lines.reduce((a, l) => a + toEurCents(l.lineTotalCents, po.fxRate), 0);
+    const openLines = po.lines.filter((l) => l.qtyOrdered - arrivedOf(po.id, l.id) > 0);
+    const search = [po.supplierOrderNumber, po.supplier.name, ...po.lines.map((l) => l.product.name)].join(" ");
+    return (
+      <div key={po.id} data-search={search.toLowerCase()} className="border-b border-border px-4 py-3 last:border-b-0">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <Link href={`/purchase-orders/${po.id}`} className="min-w-[9rem] font-medium hover:text-accent">
+            {po.supplierOrderNumber ?? <span className="text-warn">Rechnungsnr. fehlt</span>}
+          </Link>
+          <span className="min-w-0 flex-1 text-sm text-ink-secondary">{po.supplier.name}</span>
+          <span className="tnum text-xs text-ink-tertiary">{formatDate(po.orderedAt)}</span>
+          <span className="tnum w-28 text-right text-sm font-medium">{formatEur(valueEur)}</span>
+          {!po.paidAt && isOpen && <PoPaidButton poId={po.id} paid={false} />}
+          {isOpen && openLines.length > 1 && <PoDeliveredButton poId={po.id} label="✓ Alles angekommen" size="sm" />}
+        </div>
+        {isOpen && (
+          <ul className="mt-1.5 flex flex-col gap-1">
+            {po.lines.map((l) => {
+              const lineOpen = Math.max(0, l.qtyOrdered - arrivedOf(po.id, l.id));
+              return (
+                <li key={l.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-0 text-sm sm:pl-[10rem]">
+                  <span className="min-w-0 flex-1">
+                    <span className="tnum font-medium">{formatNumber(l.qtyOrdered)} ×</span>{" "}
+                    <Link href={`/products/${l.productId}`} className="hover:text-accent">
+                      {l.product.name}
+                    </Link>
+                    {lineOpen > 0 && lineOpen < l.qtyOrdered && (
+                      <span className="ml-2 text-xs text-warn">noch {formatNumber(lineOpen)} offen</span>
+                    )}
+                  </span>
+                  <PoLineArrival lineId={l.id} ordered={l.qtyOrdered} open={lineOpen} />
+                </li>
+              );
+            })}
+            {po.lines.length === 0 && (
+              <li className="text-sm text-ink-tertiary sm:pl-[10rem]">
+                Noch keine Positionen –{" "}
+                <Link href={`/purchase-orders/${po.id}`} className="text-accent hover:underline">
+                  jetzt erfassen
+                </Link>
+              </li>
+            )}
+          </ul>
+        )}
+        {!isOpen && (
+          <p className="mt-0.5 text-xs text-ink-tertiary sm:pl-[10rem]">
+            {po.lines.map((l) => `${formatNumber(l.qtyOrdered)} × ${l.product.name}`).join(" · ")}
+          </p>
+        )}
+      </div>
+    );
   };
-  pos.sort((a, b) => Number(isDone(a.id)) - Number(isDone(b.id)));
 
   return (
-    <>
-      {/* Filter nach Lieferant */}
-      {suppliers.length > 1 && (
-        <form method="get" className="flex flex-wrap items-center gap-2">
-          <select
-            name="supplierId"
-            defaultValue={supplierId ?? ""}
-            className="rounded-md border border-border-strong bg-surface px-2 py-1.5 text-sm"
-          >
-            <option value="">Alle Lieferanten</option>
-            {suppliers.map((s) => (
-              <option key={s.id} value={s.id}>{s.name}</option>
-            ))}
-          </select>
-          <button
-            type="submit"
-            className="rounded-md border border-border-strong bg-surface px-3 py-1.5 text-sm font-medium hover:bg-canvas"
-          >
-            Filtern
-          </button>
-        </form>
-      )}
-
-      {pos.length === 0 ? (
-        <EmptyState
-          title="Keine Bestellungen"
-          hint="Lade eine Rechnungs-PDF hoch oder lege eine Bestellung manuell an."
-          action={
-            <LinkButton href="/purchase-orders/new" variant="primary">
-              Neue Bestellung
-            </LinkButton>
-          }
-        />
-      ) : (
-        <div className="flex flex-col gap-3">
-          {pos.map((po) => {
-            const totals = totalsByPo.get(po.id) ?? { ordered: 0, shipped: 0, arrived: 0 };
-            const valueEur = po.lines.reduce((a, l) => a + toEurCents(l.lineTotalCents, po.fxRate), 0);
-            const paid = Boolean(po.paidAt);
-            const st = simpleStatus(po.status, totals.ordered, totals.arrived);
-            const lineStats = new Map((statsMap.get(po.id) ?? []).map((x) => [x.poLineId, x]));
-            const fullyArrived = totals.ordered > 0 && totals.arrived >= totals.ordered;
-            return (
-              <details
-                key={po.id}
-                className={
-                  "group rounded-xl border border-border border-l-4 transition-opacity " +
-                  (fullyArrived
-                    ? "bg-[rgba(159,209,154,0.07)] opacity-75 hover:opacity-100"
-                    : "bg-surface")
-                }
-                style={{ borderLeftColor: st.edge }}
-              >
-                <summary className="cursor-pointer select-none px-4 py-3 hover:bg-canvas/60">
-                  <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-                    <div className="min-w-[180px]">
-                      <span className="font-medium">
-                        {po.supplierOrderNumber ?? po.orderNumber}
-                      </span>
-                      <span className="block text-xs text-ink-tertiary">
-                        {po.supplierOrderNumber ? po.orderNumber : "Rechnungsnummer fehlt"}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
-                      <span>
-                        <span className="block text-xs text-ink-tertiary">Lieferant</span>
-                        <span className="font-medium">{po.supplier.name}</span>
-                      </span>
-                      <span>
-                        <span className="block text-xs text-ink-tertiary">Rechnung vom</span>
-                        <span className="tnum">{formatDate(po.orderedAt)}</span>
-                      </span>
-                      <span>
-                        <span className="block text-xs text-ink-tertiary">Einheiten</span>
-                        <span className="tnum">{formatNumber(totals.ordered)}</span>
-                      </span>
-                      <span>
-                        <span className="block text-xs text-ink-tertiary">Warenwert</span>
-                        <span className="tnum font-medium">{formatEur(valueEur)}</span>
-                      </span>
-                      {paid && <Badge tone="green">bezahlt</Badge>}
-                      <Badge tone={st.tone}>{st.text}</Badge>
-                    </div>
-                  </div>
-                  {po.lines.length > 0 && (
-                    <p className="mt-1 text-xs text-ink-secondary">
-                      {po.lines.map((l) => `${formatNumber(l.qtyOrdered)} × ${l.product.name}`).join(" · ")}
-                    </p>
-                  )}
-                </summary>
-                <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
-                  {/* Positionen */}
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <tbody>
-                        {po.lines.map((l) => (
-                          <tr key={l.id} className="border-b border-border/60 last:border-0">
-                            <td className="py-1.5 pr-4">
-                              <Link href={`/products/${l.productId}`} className="hover:text-accent">
-                                {l.product.name}
-                              </Link>
-                            </td>
-                            <td className="tnum py-1.5 pr-4 text-right">{formatNumber(l.qtyOrdered)} ×</td>
-                            <td className="tnum py-1.5 pr-4 text-right">
-                              {formatEur(toEurCents(l.unitPriceCents, po.fxRate))}
-                            </td>
-                            <td className="tnum py-1.5 pr-4 text-right font-medium">
-                              {formatEur(toEurCents(l.lineTotalCents, po.fxRate))}
-                            </td>
-                            <td className="py-1.5 text-right">
-                              <PoLineArrival
-                                lineId={l.id}
-                                ordered={l.qtyOrdered}
-                                open={Math.max(0, l.qtyOrdered - (lineStats.get(l.id)?.arrived ?? 0))}
-                              />
-                            </td>
-                          </tr>
-                        ))}
-                        {po.lines.length === 0 && (
-                          <tr>
-                            <td className="py-1.5 text-ink-tertiary">
-                              Noch keine Positionen – über „Details öffnen“ erfassen.
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {!fullyArrived && po.lines.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-2 rounded-lg bg-canvas/70 p-3">
-                      {po.lines.length > 1 && <PoDeliveredButton poId={po.id} />}
-                      <PoPaidButton poId={po.id} paid={paid} />
-                    </div>
-                  )}
-                  {fullyArrived && (
-                    <p className="text-sm font-medium text-ok">✓ Angekommen und im Lager.</p>
-                  )}
-
-                  <div>
-                    <Link
-                      href={`/purchase-orders/${po.id}`}
-                      className="text-sm font-medium text-ink-secondary hover:text-accent"
-                    >
-                      Details & Notizen →
-                    </Link>
-                  </div>
-                </div>
-              </details>
-            );
-          })}
-        </div>
-      )}
-    </>
+    <div className="flex flex-col gap-4">
+      <TableSearch targetId="vorbestellungen" placeholder="Suchen: Rechnung, Lieferant, Produkt…" />
+      <div id="vorbestellungen" className="flex flex-col gap-4">
+        <section className="rounded-xl border border-border bg-surface">
+          <h2 className="border-b border-border px-4 py-3 text-sm font-semibold">
+            Kommt noch <span className="text-ink-tertiary">({open.length})</span>
+          </h2>
+          {open.length === 0 ? (
+            <p className="px-4 py-6 text-sm text-ink-tertiary">Alles angekommen – nichts mehr offen.</p>
+          ) : (
+            open.map((po) => row(po, true))
+          )}
+        </section>
+        {done.length > 0 && (
+          <details className="rounded-xl border border-border bg-surface">
+            <summary className="cursor-pointer select-none px-4 py-3 text-sm font-semibold hover:bg-canvas/60">
+              Angekommen <span className="text-ink-tertiary">({done.length})</span>
+            </summary>
+            <div className="border-t border-border">{done.map((po) => row(po, false))}</div>
+          </details>
+        )}
+      </div>
+    </div>
   );
 }
 

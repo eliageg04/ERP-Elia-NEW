@@ -8,14 +8,9 @@ import {
   LayoutDashboard,
   ShoppingCart,
   Boxes,
-  Package,
   Users,
-  ClipboardList,
-  Truck,
-  Inbox,
   RefreshCw,
   Settings,
-  ScrollText,
   Building2,
   Menu,
   X,
@@ -25,48 +20,34 @@ import { cn } from "@/lib/format";
 type NavItem = { href: string; label: string; icon: React.ComponentType<{ className?: string }> };
 type NavGroup = { title: string | null; items: NavItem[] };
 
+// Bewusst kurz: nur was Elia täglich braucht. Weitere Bereiche
+// (Produkte, Import, Audit-Log …) sind über die Einstellungen erreichbar.
 const NAV: NavGroup[] = [
   {
     title: null,
-    items: [{ href: "/", label: "Dashboard", icon: LayoutDashboard }],
-  },
-  {
-    title: "Lager",
     items: [
+      { href: "/", label: "Übersicht", icon: LayoutDashboard },
       { href: "/inventory", label: "Bestand", icon: Boxes },
-      { href: "/products", label: "Produkte", icon: Package },
-    ],
-  },
-  {
-    title: "Einkauf",
-    items: [
       { href: "/purchase-orders", label: "Vorbestellungen", icon: ShoppingCart },
-      { href: "/suppliers", label: "Großhändler", icon: Building2 },
-    ],
-  },
-  {
-    title: "Verkauf",
-    items: [
-      { href: "/customers", label: "Kunden", icon: Users },
-      { href: "/customer-orders", label: "Bestellungen", icon: ClipboardList },
-      { href: "/shipments", label: "Versand", icon: Truck },
-    ],
-  },
-  {
-    title: "System",
-    items: [
       { href: "/lexware", label: "Lexware-Abgleich", icon: RefreshCw },
-      { href: "/imports", label: "Import", icon: Inbox },
+    ],
+  },
+  {
+    title: null,
+    items: [
+      { href: "/suppliers", label: "Großhändler", icon: Building2 },
+      { href: "/customers", label: "Kunden", icon: Users },
       { href: "/settings", label: "Einstellungen", icon: Settings },
-      { href: "/audit-log", label: "Audit Log", icon: ScrollText },
     ],
   },
 ];
 
-function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+type Badges = Record<string, number>;
+
+function NavLinks({ onNavigate, badges = {} }: { onNavigate?: () => void; badges?: Badges }) {
   const pathname = usePathname();
   return (
-    <nav className="flex flex-col gap-4 px-3 pb-6">
+    <nav className="flex flex-col gap-3 px-3 pb-6 [&>div+div]:border-t [&>div+div]:border-border [&>div+div]:pt-3">
       {NAV.map((group, gi) => (
         <div key={gi}>
           {group.title && (
@@ -95,7 +76,12 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
                   )}
                 >
                   <item.icon className="h-4 w-4 shrink-0" />
-                  {item.label}
+                  <span className="flex-1 whitespace-nowrap">{item.label}</span>
+                  {(badges[item.href] ?? 0) > 0 && (
+                    <span className="tnum rounded-full bg-warn px-1.5 text-[11px] font-semibold leading-5 text-canvas">
+                      {badges[item.href]}
+                    </span>
+                  )}
                 </Link>
               );
             })}
@@ -106,7 +92,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-export function Sidebar() {
+export function Sidebar({ badges }: { badges?: Badges }) {
   return (
     <aside className="sticky top-0 hidden h-screen w-56 shrink-0 overflow-y-auto border-r border-border bg-surface/70 backdrop-blur-xl lg:block">
       <Link href="/" className="flex items-center gap-2 px-5 py-4 transition-opacity hover:opacity-80">
@@ -115,12 +101,12 @@ export function Sidebar() {
         </div>
         <span className="text-sm font-semibold tracking-tight">Elia ERP</span>
       </Link>
-      <NavLinks />
+      <NavLinks badges={badges} />
     </aside>
   );
 }
 
-export function MobileNav() {
+export function MobileNav({ badges }: { badges?: Badges }) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -155,7 +141,7 @@ export function MobileNav() {
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <NavLinks onNavigate={() => setOpen(false)} />
+              <NavLinks onNavigate={() => setOpen(false)} badges={badges} />
             </div>
           </div>,
           document.body

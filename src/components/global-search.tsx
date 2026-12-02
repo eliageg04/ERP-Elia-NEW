@@ -63,7 +63,7 @@ export function GlobalSearch() {
         <input
           type="search"
           value={query}
-          placeholder="Suchen: Produkt, Bestellung, Kunde, Tracking…"
+          placeholder="Suchen: Produkt, Rechnung, Kunde, Großhändler…"
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => results.length > 0 && setOpen(true)}
           onKeyDown={(e) => {

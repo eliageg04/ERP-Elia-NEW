@@ -4,10 +4,18 @@ import { db } from "../db";
 import { requireRole } from "../auth";
 import { AppError } from "../errors";
 import { writeAudit } from "../audit";
-import { runLexwareSync, resolveDoc, setSyncSince, type LineAnswer } from "../services/lexware-autopilot";
+import {
+  acceptAllSuggestions,
+  runLexwareSync,
+  resolveDoc,
+  setSyncSince,
+  type LineAnswer,
+} from "../services/lexware-autopilot";
 import { parseMoneyToCents } from "../services/importing";
 import { maybeRefreshLexwareStats } from "../services/lexware-stats";
 import { scanExportFolder, setZoll24Folder } from "../services/zoll24";
+import { testLexwareKey } from "../services/lexware";
+import { matchProduct, parseAmount, productKey } from "@/lib/booking-list";
 import { runAction, str } from "./helpers";
 import type { ActionState } from "@/components/form";
 
@@ -110,5 +118,126 @@ export async function retryExportAction(_prev: ActionState, formData: FormData):
     await requireRole("STAFF");
     await db.exportDeclaration.delete({ where: { id: str(formData, "id") } });
     await scanExportFolder();
+  });
+}
+
+/** Lexware verbinden: Schlüssel ausprobieren, speichern, ersten Abgleich starten. */
+export async function connectLexwareAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireRole("ADMIN");
+    const apiKey = str(formData, "apiKey");
+    if (!apiKey) throw new AppError("Bitte den API-Schlüssel aus Lexware einfügen.");
+    const company = await testLexwareKey(apiKey);
+    const existing = await db.integrationConfig.findUnique({ where: { provider: "LEXWARE" } });
+    const prev = existing?.config ? (JSON.parse(existing.config) as Record<string, string>) : {};
+    const config = JSON.stringify({ ...prev, apiKey });
+    await db.integrationConfig.upsert({
+      where: { provider: "LEXWARE" },
+      create: { provider: "LEXWARE", enabled: true, mode: "LIVE", config },
+      update: { enabled: true, config },
+    });
+    await writeAudit({ userId: user.id, entityType: "INTEGRATION", entityId: "LEXWARE", action: "UPDATE", comment: `Lexware verbunden (${company})` });
+    // Erster Abgleich läuft im Hintergrund weiter
+    void runLexwareSync(user.id).then(() => maybeRefreshLexwareStats(true)).catch(() => undefined);
+  });
+}
+
+/** KI-Schlüssel speichern (liest Einkaufs-PDFs automatisch). */
+export async function saveAiKeyAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireRole("ADMIN");
+    const apiKey = str(formData, "apiKey");
+    if (!apiKey.startsWith("sk-")) throw new AppError("Das sieht nicht nach einem KI-Schlüssel aus (beginnt mit „sk-“).");
+    const config = JSON.stringify({ apiKey });
+    await db.integrationConfig.upsert({
+      where: { provider: "AI" },
+      create: { provider: "AI", enabled: true, mode: "LIVE", config },
+      update: { enabled: true, config },
+    });
+    await writeAudit({ userId: user.id, entityType: "INTEGRATION", entityId: "AI", action: "UPDATE", comment: "KI-Schlüssel gespeichert" });
+  });
+}
+
+/**
+ * Einkaufsrechnung von Hand erfassen (wenn das PDF nicht gelesen werden konnte):
+ * je Zeile Produkt, Menge, EK netto und was damit passiert – dann wie gewohnt buchen.
+ */
+export async function addPurchaseLinesAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireRole("STAFF");
+    const docId = str(formData, "docId");
+    const names = formData.getAll("name").map((v) => String(v).trim());
+    const qtys = formData.getAll("qty").map((v) => Math.round(Number(String(v).replace(",", "."))));
+    const costs = formData.getAll("cost").map((v) => {
+      const amount = parseAmount(String(v));
+      return amount === null ? null : Math.round(amount * 100);
+    });
+    const decisions = formData.getAll("decision").map(String);
+    const rows = names
+      .map((name, i) => ({ name, qty: qtys[i], cost: costs[i], decision: decisions[i] }))
+      .filter((r) => r.name || r.qty);
+    if (rows.length === 0) throw new AppError("Bitte mindestens eine Zeile ausfüllen.");
+    for (const r of rows) {
+      if (r.decision === "IGNORE") continue;
+      if (!r.name) throw new AppError("Bitte bei jeder Zeile das Produkt angeben.");
+      if (!r.qty || r.qty <= 0) throw new AppError(`Bitte für „${r.name}“ die Menge angeben.`);
+      if (["STOCK", "PREORDER"].includes(r.decision) && (r.cost == null || r.cost <= 0)) {
+        throw new AppError(`Bitte für „${r.name}“ den EK netto je Stück angeben.`);
+      }
+    }
+    const doc = await db.lexwareDoc.findUniqueOrThrow({ where: { id: docId }, include: { lines: true } });
+    if (doc.status !== "OPEN") throw new AppError("Diese Rechnung ist bereits erledigt.");
+    const products = await db.product.findMany({ where: { active: true }, select: { id: true, name: true } });
+    let position = doc.lines.length;
+    const answers: LineAnswer[] = [];
+    for (const r of rows) {
+      const match = r.name ? matchProduct(r.name, products) : null;
+      const exact = match && productKey(match.name) === productKey(r.name) ? match : null;
+      if (r.decision === "EXISTING_PO" && !exact) {
+        throw new AppError(`„${r.name}“ gibt es im ERP nicht – bitte den Namen aus der Vorschlagsliste wählen.`);
+      }
+      const line = await db.lexwareLine.create({
+        data: {
+          docId,
+          position: ++position,
+          name: r.name || "Position",
+          qty: r.qty || 0,
+          unit: "Stück",
+          unitNetCents: r.cost,
+          productId: exact?.id ?? null,
+          caseQty: r.qty || null,
+          caseNetCents: r.cost,
+          decision: r.decision,
+        },
+      });
+      answers.push({
+        lineId: line.id,
+        decision: r.decision,
+        productId: exact?.id ?? null,
+        newProductName: exact ? null : r.name,
+        caseQty: r.qty || null,
+        caseNetCents: r.cost,
+      });
+    }
+    try {
+      await resolveDoc(docId, answers, user.id);
+    } catch (err) {
+      // Zeilen wieder entfernen, damit die Eingabe korrigiert werden kann
+      await db.lexwareLine.deleteMany({ where: { id: { in: answers.map((a) => a.lineId) } } });
+      throw err;
+    }
+  });
+}
+
+/** Alle vollständigen Vorschläge auf einmal übernehmen. */
+export async function acceptAllSuggestionsAction(_prev: ActionState, _formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireRole("STAFF");
+    const r = await acceptAllSuggestions(user.id);
+    if (r.failed.length > 0) {
+      throw new AppError(
+        `${r.booked} übernommen. Nicht gebucht (bitte einzeln ansehen): ${r.failed.join(" · ")}`
+      );
+    }
   });
 }

@@ -7,6 +7,7 @@ import { writeAudit, diffChanges } from "../audit";
 import { nextNumber } from "../numbering";
 import { postInbound, postOutbound, getStock } from "../services/inventory";
 import { findOrCreateProduct } from "../services/matching";
+import { matchProduct, productKey } from "@/lib/booking-list";
 import { runAction, str, optStr, num, optNum } from "./helpers";
 import type { ActionState } from "@/components/form";
 
@@ -26,17 +27,26 @@ export async function addOpeningStockAction(_prev: ActionState, formData: FormDa
     if (unitCostCents <= 0) {
       throw new AppError("Bitte den Einkaufspreis je Einheit angeben – er bestimmt den Lagerwert.");
     }
+    const note = optStr(formData, "note");
     await db.$transaction(async (tx) => {
+      // Getippten Namen einem vorhandenen Produkt zuordnen (Groß/klein, Leerzeichen egal)
+      const existing =
+        !productId && newProductName
+          ? matchProduct(newProductName, await tx.product.findMany({ select: { id: true, name: true } }))
+          : null;
+      const exact = existing && productKey(existing.name) === productKey(newProductName ?? "") ? existing : null;
       const product = productId
         ? await tx.product.findUniqueOrThrow({ where: { id: productId } })
-        : await findOrCreateProduct(tx, { name: newProductName ?? "" });
+        : exact
+          ? await tx.product.findUniqueOrThrow({ where: { id: exact.id } })
+          : await findOrCreateProduct(tx, { name: newProductName ?? "" });
       await postInbound(tx, {
         productId: product.id,
         qty,
-        type: "CORRECTION",
+        type: "RECEIPT",
         unitCostEurCents: unitCostCents,
-        refType: "MANUAL",
-        note: "Anfangsbestand (manuell erfasst)",
+        refType: "BUCHUNG",
+        note: note ?? "Zugang",
         userId: user.id,
       });
       await writeAudit(
@@ -45,7 +55,7 @@ export async function addOpeningStockAction(_prev: ActionState, formData: FormDa
           entityType: "PRODUCT",
           entityId: product.id,
           action: "CORRECTION",
-          comment: `Anfangsbestand: ${qty} × ${product.name} zu ${(unitCostCents / 100).toFixed(2).replace(".", ",")} € eingebucht`,
+          comment: `Zugang: ${qty} × ${product.name} zu ${(unitCostCents / 100).toFixed(2).replace(".", ",")} € eingebucht`,
         },
         tx
       );
@@ -233,5 +243,80 @@ export async function stockCorrectionAction(_prev: ActionState, formData: FormDa
         tx
       );
     });
+  });
+}
+
+/** Produkt umbenennen (nur der Name – sonst nichts). */
+export async function renameProductAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireRole("STAFF");
+    const id = str(formData, "id");
+    const name = str(formData, "name");
+    if (!name) throw new AppError("Bitte einen Namen angeben.");
+    const before = await db.product.findUniqueOrThrow({ where: { id } });
+    if (before.name === name) return;
+    const clash = await db.product.findFirst({ where: { name, id: { not: id } } });
+    if (clash) {
+      throw new AppError(`„${name}“ gibt es schon. Zum Zusammenlegen „Doppeltes Produkt zusammenführen“ nutzen.`);
+    }
+    await db.product.update({ where: { id }, data: { name } });
+    await writeAudit({
+      userId: user.id,
+      entityType: "PRODUCT",
+      entityId: id,
+      action: "UPDATE",
+      changes: [{ field: "name", old: before.name, new: name }],
+    });
+  });
+}
+
+/**
+ * Doppeltes Produkt in ein anderes überführen: Bestand (mit EK), Vorbestellungen,
+ * Verlauf und gelernte Zuordnungen wandern zum Ziel, das Duplikat wird archiviert.
+ */
+export async function mergeProductAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireRole("STAFF");
+    const sourceId = str(formData, "id");
+    const targetId = str(formData, "targetId");
+    if (!targetId) throw new AppError("Bitte das Produkt wählen, in das zusammengeführt wird.");
+    if (sourceId === targetId) throw new AppError("Ein Produkt kann nicht mit sich selbst zusammengeführt werden.");
+    const [source, target] = await Promise.all([
+      db.product.findUniqueOrThrow({ where: { id: sourceId } }),
+      db.product.findUniqueOrThrow({ where: { id: targetId } }),
+    ]);
+    await db.$transaction(async (tx) => {
+      const move = { where: { productId: sourceId }, data: { productId: targetId } };
+      await tx.inventoryTransaction.updateMany(move);
+      await tx.purchaseLot.updateMany(move);
+      await tx.purchaseOrderLine.updateMany(move);
+      await tx.customerOrderLine.updateMany(move);
+      await tx.allocation.updateMany(move);
+      await tx.invoiceLine.updateMany(move);
+      await tx.lexwareLine.updateMany(move);
+      await tx.productAlias.updateMany(move);
+      // Lieferanten-Zuordnungen: doppelte (gleicher Lieferant + Bezeichnung) gibt es nicht, da eindeutig
+      await tx.supplierProductMapping.updateMany(move);
+      await tx.unitConversion.deleteMany({ where: { productId: sourceId } });
+      await tx.note.updateMany({
+        where: { entityType: "PRODUCT", entityId: sourceId },
+        data: { entityId: targetId },
+      });
+      await tx.product.update({
+        where: { id: sourceId },
+        data: { active: false, name: `${source.name} (zusammengeführt)` },
+      });
+      await writeAudit(
+        {
+          userId: user.id,
+          entityType: "PRODUCT",
+          entityId: targetId,
+          action: "UPDATE",
+          comment: `„${source.name}“ hierher zusammengeführt`,
+        },
+        tx
+      );
+    });
+    return { redirect: `/products/${target.id}` };
   });
 }

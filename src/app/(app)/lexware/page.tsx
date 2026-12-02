@@ -9,6 +9,7 @@ import {
   getSyncSince,
   isSyncRunning,
   maybeAutoSync,
+  isCompleteSuggestion,
 } from "@/server/services/lexware-autopilot";
 import {
   deleteAliasAction,
@@ -20,8 +21,13 @@ import {
   saveZoll24FolderAction,
   resolveExportAction,
   retryExportAction,
+  connectLexwareAction,
+  saveAiKeyAction,
+  acceptAllSuggestionsAction,
 } from "@/server/actions/lexware";
+import { PurchaseLinesForm } from "./purchase-lines-form";
 import { getZoll24Folder } from "@/server/services/zoll24";
+import { getStockMap } from "@/server/services/inventory";
 import { PageHeader, Card, Badge, Table, THead, Th, Td, Tr, EmptyState } from "@/components/ui";
 import { ActionButton, ActionForm, Field, Input, Select, SubmitButton } from "@/components/form";
 import { formatEur } from "@/lib/money";
@@ -48,11 +54,22 @@ function loadOpenDocs() {
   return db.lexwareDoc.findMany({
     where: { status: "OPEN" },
     include: { lines: { orderBy: { position: "asc" } } },
-    orderBy: { date: "asc" },
+    // Einkäufe vor Verkäufen: Ware muss erst im Lager sein, bevor sie verkauft wird
+    orderBy: [{ date: "asc" }, { kind: "asc" }, { number: "asc" }],
   });
 }
 
-function QuestionCard({ doc, products }: { doc: DocWithLines; products: Array<{ id: string; name: string }> }) {
+function QuestionCard({
+  doc,
+  products,
+  aiEnabled,
+  stock,
+}: {
+  doc: DocWithLines;
+  products: Array<{ id: string; name: string }>;
+  aiEnabled: boolean;
+  stock: Map<string, number>;
+}) {
   const isSale = doc.kind === "SALE";
   const options = isSale ? SALE_OPTIONS : PURCHASE_OPTIONS;
   const openLines = doc.lines.filter((l) => l.status === "OPEN");
@@ -71,6 +88,14 @@ function QuestionCard({ doc, products }: { doc: DocWithLines; products: Array<{ 
       }
     >
       {doc.note && <p className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn">{doc.note}</p>}
+      {!isSale && (
+        <p className="mb-3 text-sm">
+          <a href={`/lexware/beleg/${doc.id}`} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">
+            Rechnung ansehen (PDF) ↗
+          </a>
+        </p>
+      )}
+      {!isSale && doc.lines.length === 0 && <PurchaseLinesForm docId={doc.id} products={products} />}
 
       {doneLines.length > 0 && (
         <ul className="mb-3 flex flex-col gap-1 text-sm text-ink-secondary">
@@ -120,7 +145,10 @@ function QuestionCard({ doc, products }: { doc: DocWithLines; products: Array<{ 
                   </Select>
                   <Input name={`newName:${l.id}`} placeholder="oder neuer Produktname" className="mt-1" />
                 </Field>
-                <Field label="Menge im Lager (Cases)">
+                <Field
+                  label={isSale ? "Davon aus dem Lager" : "Menge (Cases)"}
+                  hint={isSale && l.productId ? `im Lager: ${stock.get(l.productId) ?? 0}` : undefined}
+                >
                   <Input name={`cases:${l.id}`} inputMode="numeric" defaultValue={l.caseQty ?? ""} placeholder={`aus ${l.qty} ${l.unit ?? ""}`} />
                 </Field>
                 {isSale ? (
@@ -145,7 +173,7 @@ function QuestionCard({ doc, products }: { doc: DocWithLines; products: Array<{ 
         <ActionButton action={ignoreLexwareDocAction} hiddenFields={{ docId: doc.id }} confirmMessage="Diese Rechnung ignorieren? Es wird nichts gebucht.">
           Ignorieren
         </ActionButton>
-        {!isSale && doneLines.length === 0 && (
+        {!isSale && aiEnabled && doneLines.length === 0 && (
           <ActionButton action={retryLexwareDocAction} hiddenFields={{ docId: doc.id }}>
             Beleg neu einlesen
           </ActionButton>
@@ -170,7 +198,7 @@ export default async function LexwarePage() {
     getLastSync(),
     loadOpenDocs(),
     db.lexwareDoc.findMany({
-      where: { status: { in: ["DONE", "SKIPPED"] } },
+      where: { OR: [{ status: "DONE" }, { status: "SKIPPED", note: "Ignoriert" }] },
       include: { lines: true },
       orderBy: { createdAt: "desc" },
       take: 30,
@@ -179,6 +207,13 @@ export default async function LexwarePage() {
     db.product.findMany({ where: { active: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
   ]);
   const productName = new Map(products.map((p) => [p.id, p.name]));
+  const stockByProduct = new Map([...(await getStockMap()).entries()].map(([id, st]) => [id, st.onHand]));
+  // Rechnungen, bei denen jede offene Position einen vollständigen Vorschlag hat
+  const readyCount = openDocs.filter(
+    (d) =>
+      d.lines.some((l) => l.status === "OPEN") &&
+      d.lines.filter((l) => l.status === "OPEN").every((l) => isCompleteSuggestion(d.kind, l))
+  ).length;
   const running = isSyncRunning();
 
   return (
@@ -195,72 +230,95 @@ export default async function LexwarePage() {
         }
       />
 
-      {(!cfg || !aiKey) && (
-        <Card title="Einrichtung">
-          <ul className="flex flex-col gap-2 text-sm">
-            {!cfg && (
-              <li>
-                ⚠️ <span className="font-medium">Lexware ist noch nicht verbunden.</span> In Lexware unter Einstellungen →
-                Öffentliche API einen Schlüssel erstellen und hier eintragen:{" "}
-                <Link href="/settings/integrations" className="text-accent hover:underline">
-                  Einstellungen → Integrationen
-                </Link>
-              </li>
-            )}
-            {!aiKey && (
-              <li>
-                ⚠️ <span className="font-medium">KI-Schlüssel fehlt.</span> Ohne ihn können Eingangsrechnungen nicht
-                ausgelesen werden (Verkäufe funktionieren trotzdem).{" "}
-                <Link href="/settings/integrations" className="text-accent hover:underline">
-                  Einstellungen → Integrationen
-                </Link>
-              </li>
-            )}
-          </ul>
+      {!cfg && (
+        <Card title="Lexware verbinden (einmalig, 2 Minuten)">
+          <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-ink-secondary">
+            <li>
+              In Lexware Office oben rechts auf dein Profil → <span className="text-ink">Einstellungen</span> →{" "}
+              <span className="text-ink">Öffentliche API</span> (bzw. „Erweiterungen → Lexware API“).
+            </li>
+            <li>„Neuen Schlüssel erstellen“ klicken und den Schlüssel kopieren.</li>
+            <li>Hier einfügen und „Verbinden“ klicken – das ERP prüft den Schlüssel sofort.</li>
+          </ol>
+          {user.role === "ADMIN" ? (
+            <ActionForm action={connectLexwareAction} className="flex flex-wrap items-end gap-2">
+              <Field label="API-Schlüssel aus Lexware" className="min-w-[280px] flex-1">
+                <Input name="apiKey" type="password" autoComplete="off" required placeholder="Schlüssel einfügen" />
+              </Field>
+              <SubmitButton>Verbinden</SubmitButton>
+            </ActionForm>
+          ) : (
+            <p className="text-sm text-ink-tertiary">Das kann nur ein Admin einrichten.</p>
+          )}
         </Card>
       )}
 
-      <Card title="Status">
-        <div className="flex flex-wrap items-end gap-x-10 gap-y-3 text-sm">
-          <div>
-            <div className="text-ink-tertiary">Letzter Abgleich</div>
-            <div className="font-medium">{running ? "läuft gerade …" : formatDateTime(lastSync)}</div>
-          </div>
-          <div>
-            <div className="text-ink-tertiary">Automatisch</div>
-            <div className="font-medium">alle 15 Minuten, solange das ERP läuft</div>
-          </div>
-          {user.role === "ADMIN" ? (
-            <ActionForm action={saveSyncSinceAction} className="flex items-end gap-2">
-              <Field label="Rechnungen berücksichtigen ab">
-                <Input type="date" name="since" defaultValue={since} required />
+      {cfg && (
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-border bg-surface px-4 py-3 text-sm">
+          <span>
+            <span className="text-ink-tertiary">Letzter Abgleich: </span>
+            <span className="font-medium">{running ? "läuft gerade …" : formatDateTime(lastSync)}</span>
+          </span>
+          <span className="text-ink-tertiary">automatisch alle 15 Minuten</span>
+          {user.role === "ADMIN" && (
+            <ActionForm action={saveSyncSinceAction} className="ml-auto flex items-center gap-2">
+              <span className="text-ink-tertiary">Rechnungen ab</span>
+              <Input type="date" name="since" defaultValue={since} required className="w-40" />
+              <SubmitButton size="sm" variant="secondary">
+                Speichern
+              </SubmitButton>
+            </ActionForm>
+          )}
+        </div>
+      )}
+
+      {cfg && !aiKey && user.role === "ADMIN" && (
+        <details className="rounded-xl border border-border bg-surface">
+          <summary className="cursor-pointer select-none px-4 py-3 text-sm text-ink-secondary hover:text-ink">
+            Optional: Einkaufsrechnungen automatisch lesen lassen (KI-Schlüssel)
+          </summary>
+          <div className="border-t border-border px-4 py-4 text-sm">
+            <p className="mb-3 text-ink-secondary">
+              Ohne KI-Schlüssel trägst du bei neuen Einkäufen kurz ein, was auf der Rechnung steht. Mit Schlüssel (von
+              console.anthropic.com) liest das ERP die PDFs selbst und schlägt alles vor.
+            </p>
+            <ActionForm action={saveAiKeyAction} className="flex flex-wrap items-end gap-2">
+              <Field label="KI-Schlüssel" className="min-w-[280px] flex-1">
+                <Input name="apiKey" type="password" autoComplete="off" required placeholder="sk-ant-…" />
               </Field>
               <SubmitButton size="sm">Speichern</SubmitButton>
             </ActionForm>
-          ) : (
-            <div>
-              <div className="text-ink-tertiary">Rechnungen ab</div>
-              <div className="font-medium">{formatDate(new Date(since))}</div>
-            </div>
-          )}
-        </div>
-        <p className="mt-3 text-xs text-ink-tertiary">
-          Tipp: Das Datum auf den Tag deiner letzten Inventur setzen – ältere Rechnungen stecken dann schon im Bestand.
-        </p>
-      </Card>
+          </div>
+        </details>
+      )}
 
       <section className="flex flex-col gap-4">
-        <h2 className="text-sm font-semibold text-ink-secondary">
-          Offene Fragen ({openDocs.length})
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-ink-secondary">Offene Fragen ({openDocs.length})</h2>
+          {readyCount > 1 && (
+            <ActionButton
+              action={acceptAllSuggestionsAction}
+              variant="primary"
+              size="md"
+              confirmMessage={`${readyCount} Rechnungen mit dem Vorschlag übernehmen? Bitte vorher kurz drüberschauen.`}
+            >
+              Alle {readyCount} Vorschläge übernehmen
+            </ActionButton>
+          )}
+        </div>
         {openDocs.length === 0 ? (
           <EmptyState title="Keine offenen Fragen" hint="Alles aus Lexware ist im Lager verbucht." />
         ) : (
-          openDocs.map((doc) => <QuestionCard key={doc.id} doc={doc} products={products} />)
+          openDocs.map((doc) => <QuestionCard key={doc.id} doc={doc} products={products} aiEnabled={Boolean(aiKey)} stock={stockByProduct} />)
         )}
       </section>
 
-      <Card title="Ausfuhranmeldungen (Zoll24)">
+      <details className="rounded-xl border border-border bg-surface" open={Boolean(zollFolder) || exports.length > 0}>
+        <summary className="cursor-pointer select-none px-4 py-3 text-sm font-semibold hover:bg-canvas/60">
+          Ausfuhranmeldungen (Zoll24)
+          {!zollFolder && <span className="ml-2 font-normal text-ink-tertiary">– noch nicht eingerichtet</span>}
+        </summary>
+        <div className="border-t border-border px-4 py-4">
         <p className="mb-3 text-sm text-ink-secondary">
           Das ERP liest die Ausfuhranmeldungen aus dem Ordner, in dem dein Zoll24-Chat sie ablegt, und gleicht sie mit
           der Lexware-Rechnung ab. Passt etwas nicht, steht es hier.
@@ -328,12 +386,11 @@ export default async function LexwarePage() {
             </tbody>
           </Table>
         )}
-      </Card>
+        </div>
+      </details>
 
+      {doneDocs.length > 0 && (
       <Card title="Zuletzt erledigt">
-        {doneDocs.length === 0 ? (
-          <p className="text-sm text-ink-tertiary">Noch nichts übernommen.</p>
-        ) : (
           <Table>
             <THead>
               <tr>
@@ -361,13 +418,15 @@ export default async function LexwarePage() {
               ))}
             </tbody>
           </Table>
-        )}
       </Card>
+      )}
 
-      <Card title="Gelernte Zuordnungen">
-        {aliases.length === 0 ? (
-          <p className="text-sm text-ink-tertiary">Noch nichts gelernt – das passiert automatisch mit deinen Antworten.</p>
-        ) : (
+      {aliases.length > 0 && (
+      <details className="rounded-xl border border-border bg-surface">
+        <summary className="cursor-pointer select-none px-4 py-3 text-sm font-semibold hover:bg-canvas/60">
+          Gelernte Zuordnungen <span className="font-normal text-ink-tertiary">({aliases.length})</span>
+        </summary>
+        <div className="border-t border-border px-4 py-4">
           <Table>
             <THead>
               <tr>
@@ -392,8 +451,9 @@ export default async function LexwarePage() {
               ))}
             </tbody>
           </Table>
-        )}
-      </Card>
+        </div>
+      </details>
+      )}
     </div>
   );
 }

@@ -212,8 +212,11 @@ async function doSync(userId: string | null): Promise<SyncResult> {
         continue;
       }
       if (!aiKey) {
+        // Ohne KI kann das PDF nicht gelesen werden → Elia trägt kurz selbst ein, was drin ist
+        await db.lexwareDoc.create({ data: { ...base, status: "OPEN", note: MANUAL_NOTE } });
+        result.newPurchases++;
         missingAi++;
-        continue; // wird ausgelesen, sobald der KI-Schlüssel hinterlegt ist
+        continue;
       }
       let note: string | null = null;
       let lines: Awaited<ReturnType<typeof purchaseLineSuggestions>> = [];
@@ -251,11 +254,7 @@ async function doSync(userId: string | null): Promise<SyncResult> {
         }
       }
     }
-    if (missingAi > 0) {
-      result.notes.push(
-        `${missingAi} Eingangsrechnung(en) warten auf die KI-Erkennung – bitte unter Einstellungen → Integrationen den KI-Schlüssel hinterlegen.`
-      );
-    }
+    void missingAi; // Einkäufe ohne KI stehen als Frage auf der Abgleich-Seite
 
     // Offene Verkäufe automatisch buchen, wo möglich
     result.autoBooked += await processOpenSales(userId);
@@ -546,6 +545,58 @@ async function linkInvoiceToExistingPo(
     },
   });
 }
+
+/** Hat die Position einen Vorschlag, der ohne Rückfrage gebucht werden kann? */
+export function isCompleteSuggestion(
+  kind: string,
+  l: { decision: string | null; productId: string | null; caseQty: number | null; caseNetCents: number | null; unitNetCents: number | null }
+): boolean {
+  if (!l.decision) return false;
+  if (l.decision === "PASSTHROUGH" || l.decision === "IGNORE") return true;
+  if (!l.productId || !l.caseQty || l.caseQty <= 0) return false;
+  if (kind === "PURCHASE" && ["STOCK", "PREORDER"].includes(l.decision)) {
+    return (l.caseNetCents ?? l.unitNetCents ?? 0) > 0;
+  }
+  return true;
+}
+
+/**
+ * Alle offenen Rechnungen mit vollständigem Vorschlag buchen (Einkäufe zuerst).
+ * Was nicht klappt (z. B. zu wenig Bestand), bleibt als Frage stehen.
+ */
+export async function acceptAllSuggestions(userId: string | null): Promise<{ booked: number; failed: string[] }> {
+  const docs = await db.lexwareDoc.findMany({
+    where: { status: "OPEN" },
+    include: { lines: true },
+    orderBy: [{ date: "asc" }, { kind: "asc" }, { number: "asc" }],
+  });
+  let booked = 0;
+  const failed: string[] = [];
+  for (const doc of docs) {
+    const open = doc.lines.filter((l) => l.status === "OPEN");
+    if (open.length === 0 || !open.every((l) => isCompleteSuggestion(doc.kind, l))) continue;
+    try {
+      await resolveDoc(
+        doc.id,
+        open.map((l) => ({
+          lineId: l.id,
+          decision: l.decision!,
+          productId: l.productId,
+          newProductName: null,
+          caseQty: l.caseQty,
+          caseNetCents: l.caseNetCents,
+        })),
+        userId
+      );
+      booked++;
+    } catch (err) {
+      failed.push(`${doc.number ?? "Rechnung"}: ${err instanceof Error ? err.message : "Fehler"}`);
+    }
+  }
+  return { booked, failed };
+}
+
+export const MANUAL_NOTE = "Bitte kurz eintragen, was auf der Rechnung ist (Produkt, Menge, EK netto je Stück).";
 
 export async function resolveDoc(docId: string, answers: LineAnswer[], userId: string | null) {
   const doc = await db.lexwareDoc.findUniqueOrThrow({ where: { id: docId }, include: { lines: true } });

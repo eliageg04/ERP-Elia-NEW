@@ -10,7 +10,7 @@ export function PoPaidButton({ poId, paid }: { poId: string; paid: boolean }) {
     <ActionButton
       action={markPoPaidAction}
       variant={paid ? "ghost" : "secondary"}
-      size="md"
+      size="sm"
       hiddenFields={{ id: poId }}
       confirmMessage={paid ? "Bezahlt-Markierung zurücknehmen?" : undefined}
     >
@@ -40,16 +40,24 @@ export function PoTrackingForm({ poId }: { poId: string }) {
 }
 
 /** Zustellung bestätigen → Ware wird automatisch in den Bestand gebucht. */
-export function PoDeliveredButton({ poId }: { poId: string }) {
+export function PoDeliveredButton({
+  poId,
+  label: text = "✓ Angekommen – ins Lager",
+  size = "md",
+}: {
+  poId: string;
+  label?: string;
+  size?: "sm" | "md";
+}) {
   return (
     <ActionButton
       action={markPoDeliveredAction}
       variant="primary"
-      size="md"
+      size={size}
       hiddenFields={{ id: poId }}
       confirmMessage="Ware angekommen? Alle offenen Mengen werden ins Lager gebucht."
     >
-      ✓ Angekommen – ins Lager
+      {text}
     </ActionButton>
   );
 }

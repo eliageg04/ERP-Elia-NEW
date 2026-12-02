@@ -13,6 +13,7 @@ export type DashboardData = {
     inTransitUnits: number;
     partiallyReceivedCount: number;
     openPurchaseValueCents: number; // Warenwert noch nicht angekommener Bestellmengen
+    openUnits: number; // Stück, die noch kommen
   };
   inventory: {
     valueCents: number;
@@ -106,6 +107,7 @@ export async function getDashboardData(): Promise<DashboardData> {
   let notShippedUnits = 0;
   let inTransitUnits = 0;
   let openPurchaseValueCents = 0;
+  let openUnits = 0;
   let partiallyReceivedCount = 0;
   for (const po of openPos) {
     const stats = poStatsMap.get(po.id) ?? [];
@@ -114,6 +116,7 @@ export async function getDashboardData(): Promise<DashboardData> {
       notShippedUnits += Math.max(0, s.ordered - s.shipped);
       inTransitUnits += s.inTransit;
       const line = po.lines.find((l) => l.id === s.poLineId);
+      openUnits += Math.max(0, s.open);
       if (line && s.open > 0 && line.qtyOrdered > 0) {
         const openValue = Math.round((toEurCents(line.lineTotalCents, po.fxRate) * s.open) / line.qtyOrdered);
         openPurchaseValueCents += openValue;
@@ -174,6 +177,7 @@ export async function getDashboardData(): Promise<DashboardData> {
   return {
     purchase: {
       openPoCount: openPos.length,
+      openUnits,
       orderedUnits,
       notShippedUnits,
       inTransitUnits,

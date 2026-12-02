@@ -25,6 +25,13 @@ export async function getLexwareConfig(): Promise<LexwareConfig | null> {
   }
 }
 
+/** Schlüssel ausprobieren (vor dem Speichern). Gibt den Firmennamen aus Lexware zurück. */
+export async function testLexwareKey(apiKey: string): Promise<string> {
+  const baseUrl = (process.env.LEXWARE_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
+  const profile = await lexGet<{ companyName?: string }>({ apiKey, baseUrl }, "/profile");
+  return profile.companyName ?? "Lexware";
+}
+
 // Lexware erlaubt 2 Anfragen pro Sekunde
 let lastCallAt = 0;
 async function throttle() {

@@ -5,15 +5,21 @@ import { GlobalSearch } from "@/components/global-search";
 import { BackButton } from "@/components/back-button";
 import { label } from "@/lib/constants";
 import { LogOut } from "lucide-react";
+import { db } from "@/server/db";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
+  const [lexwareOpen, exportsToCheck] = await Promise.all([
+    db.lexwareDoc.count({ where: { status: "OPEN" } }),
+    db.exportDeclaration.count({ where: { status: { in: ["CHECK", "ERROR"] } } }),
+  ]);
+  const badges = { "/lexware": lexwareOpen + exportsToCheck };
   return (
     <div className="flex min-h-screen">
-      <Sidebar />
+      <Sidebar badges={badges} />
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-surface/90 px-4 py-2.5 backdrop-blur lg:px-6">
-          <MobileNav />
+          <MobileNav badges={badges} />
           <BackButton />
           <GlobalSearch />
           <div className="ml-auto flex items-center gap-3">

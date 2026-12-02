@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { db } from "@/server/db";
 import { PageHeader, Table, THead, Th, Td, Tr, LinkButton, EmptyState } from "@/components/ui";
+import { TableSearch } from "@/components/table-search";
 import { formatEur } from "@/lib/money";
 import { formatDate, formatNumber } from "@/lib/format";
 
@@ -46,23 +47,9 @@ export default async function CustomersPage({
         actions={<LinkButton href="/customers/new" variant="primary">Neuer Kunde</LinkButton>}
       />
 
-      {/* Filter */}
-      <form method="get" className="mb-4 flex flex-wrap items-center gap-2">
-        <input
-          type="search"
-          name="q"
-          defaultValue={q}
-          placeholder="Name, Firma, Code, E-Mail…"
-          className="w-64 rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-sm placeholder:text-ink-tertiary focus:border-accent focus:outline-none"
-        />
-        <label className="flex items-center gap-1.5 text-sm text-ink-secondary">
-          <input type="checkbox" name="archived" value="1" defaultChecked={showArchived} />
-          Archivierte zeigen
-        </label>
-        <button type="submit" className="rounded-md border border-border-strong bg-surface px-3 py-1.5 text-sm font-medium hover:bg-canvas">
-          Filtern
-        </button>
-      </form>
+      <div className="mb-4">
+        <TableSearch targetId="kunden" placeholder="Kunden suchen…" />
+      </div>
 
       {customers.length === 0 ? (
         <EmptyState
@@ -71,6 +58,7 @@ export default async function CustomersPage({
           action={<LinkButton href="/customers/new" variant="primary">Neuer Kunde</LinkButton>}
         />
       ) : (
+        <div id="kunden">
         <Table>
           <THead>
             <tr>
@@ -79,21 +67,17 @@ export default async function CustomersPage({
               <Th align="right">Rechnungen</Th>
               <Th>Letzte Rechnung</Th>
               <Th align="right">Umsatz {year} netto</Th>
-              <Th> </Th>
             </tr>
           </THead>
           <tbody>
             {customers.map((c) => {
               return (
-                <Tr key={c.id} muted={!c.active}>
+                <Tr key={c.id} muted={!c.active} search={`${c.name} ${c.email ?? ""} ${c.billingCountry ?? ""}`}>
                   <Td>
                     <Link href={`/customers/${c.id}`} className="font-medium hover:text-accent">
                       {c.name}
                     </Link>
-                    <span className="block text-xs text-ink-tertiary">
-                      {c.code}
-                      {!c.active && " · archiviert"}
-                    </span>
+                    {!c.active && <span className="block text-xs text-ink-tertiary">archiviert</span>}
                   </Td>
                   <Td><span className="text-ink-secondary">{c.billingCountry ?? "–"}</span></Td>
                   <Td align="right">{c.invoiceCount > 0 ? formatNumber(c.invoiceCount) : "–"}</Td>
@@ -101,19 +85,12 @@ export default async function CustomersPage({
                   <Td align="right" className="font-medium">
                     {c.revenueCents !== 0 ? formatEur(c.revenueCents) : "–"}
                   </Td>
-                  <Td align="right">
-                    <Link
-                      href={`/customers/${c.id}/edit`}
-                      className="text-xs font-medium text-ink-tertiary hover:text-accent"
-                    >
-                      Bearbeiten
-                    </Link>
-                  </Td>
                 </Tr>
               );
             })}
           </tbody>
         </Table>
+        </div>
       )}
     </div>
   );

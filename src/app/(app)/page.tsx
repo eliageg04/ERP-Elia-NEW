@@ -1,47 +1,70 @@
 import Link from "next/link";
 import { getDashboardData } from "@/server/services/dashboard";
-import { computeWarnings } from "@/server/services/warnings";
 import { maybeAutoSync } from "@/server/services/lexware-autopilot";
+import { getLexwareConfig } from "@/server/services/lexware";
 import { db } from "@/server/db";
-import { Card, StatCard, Badge } from "@/components/ui";
-import { formatEur, formatPercent } from "@/lib/money";
+import { maybeDailyBackup } from "@/server/services/backup";
+import { Card, StatCard, LinkButton } from "@/components/ui";
+import { formatEur } from "@/lib/money";
 import { formatDate, formatNumber } from "@/lib/format";
-import { AlertTriangle, ArrowRight } from "lucide-react";
+import { ArrowRight, CheckCircle2 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   await maybeAutoSync();
-  const [data, warnings, lexwareOpen, exportsToCheck] = await Promise.all([
+  void maybeDailyBackup();
+  const [data, lexwareOpen, exportsToCheck, lexwareCfg, recent, lots] = await Promise.all([
     getDashboardData(),
-    computeWarnings(),
     db.lexwareDoc.count({ where: { status: "OPEN" } }),
     db.exportDeclaration.count({ where: { status: { in: ["CHECK", "ERROR"] } } }),
+    getLexwareConfig(),
+    db.inventoryTransaction.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      include: { product: { select: { id: true, name: true } } },
+    }),
+    db.purchaseLot.findMany({
+      where: { qtyRemaining: { gt: 0 } },
+      select: { productId: true, qtyRemaining: true, landedUnitCostEurCents: true, product: { select: { name: true } } },
+    }),
   ]);
+
   const todos = [
+    ...(!lexwareCfg ? [{ label: "Lexware verbinden – dann laufen Verkäufe automatisch ins Lager", count: null, href: "/lexware" }] : []),
     ...(lexwareOpen > 0 ? [{ label: "Fragen aus Lexware beantworten", count: lexwareOpen, href: "/lexware" }] : []),
     ...(exportsToCheck > 0 ? [{ label: "Ausfuhranmeldungen prüfen", count: exportsToCheck, href: "/lexware" }] : []),
-    ...data.todos,
   ];
+
+  // Größte Posten im Lager (nach Warenwert)
+  const byProduct = new Map<string, { name: string; qty: number; value: number }>();
+  for (const lot of lots) {
+    const e = byProduct.get(lot.productId) ?? { name: lot.product.name, qty: 0, value: 0 };
+    e.qty += lot.qtyRemaining;
+    e.value += lot.qtyRemaining * lot.landedUnitCostEurCents;
+    byProduct.set(lot.productId, e);
+  }
+  const top = [...byProduct.entries()].sort((a, b) => b[1].value - a[1].value).slice(0, 8);
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Was muss ich heute tun? */}
-      <Card title="Heute zu erledigen">
-        {todos.length === 0 ? (
-          <p className="text-sm text-ink-tertiary">Nichts Dringendes – alles im grünen Bereich.</p>
-        ) : (
+      {/* Was ist zu tun? */}
+      {todos.length === 0 ? (
+        <div className="flex items-center gap-2 rounded-xl border border-ok/30 bg-ok-soft px-4 py-3 text-sm text-ok">
+          <CheckCircle2 className="h-4 w-4" /> Nichts zu tun – alles ist verbucht.
+        </div>
+      ) : (
+        <Card title="Zu tun">
           <ul className="flex flex-col divide-y divide-border">
             {todos.map((todo) => (
-              <li key={todo.href + todo.label}>
-                <Link
-                  href={todo.href}
-                  className="flex items-center justify-between gap-2 py-2 text-sm hover:text-accent"
-                >
+              <li key={todo.label}>
+                <Link href={todo.href} className="flex items-center justify-between gap-2 py-2 text-sm hover:text-accent">
                   <span>
-                    <span className="tnum mr-2 inline-flex h-5 min-w-5 items-center justify-center rounded bg-accent-soft px-1 text-xs font-semibold text-accent">
-                      {todo.count}
-                    </span>
+                    {todo.count !== null && (
+                      <span className="tnum mr-2 inline-flex h-5 min-w-5 items-center justify-center rounded bg-warn-soft px-1 text-xs font-semibold text-warn">
+                        {todo.count}
+                      </span>
+                    )}
                     {todo.label}
                   </span>
                   <ArrowRight className="h-4 w-4 shrink-0 text-ink-tertiary" />
@@ -49,98 +72,68 @@ export default async function DashboardPage() {
               </li>
             ))}
           </ul>
-        )}
-      </Card>
-
-      {/* Warnungen */}
-      {warnings.length > 0 && (
-        <Card
-          title={
-            <span className="flex items-center gap-1.5">
-              <AlertTriangle className="h-4 w-4 text-warn" />
-              Warnungen ({warnings.length})
-            </span>
-          }
-        >
-          <ul className="flex flex-col divide-y divide-border">
-            {warnings.slice(0, 8).map((w, i) => (
-              <li key={i}>
-                <Link href={w.href} className="flex items-start gap-2 py-2 text-sm hover:text-accent">
-                  <Badge tone={w.severity === "high" ? "red" : w.severity === "medium" ? "amber" : "neutral"}>
-                    {w.category}
-                  </Badge>
-                  <span className="min-w-0 flex-1">{w.message}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-          {warnings.length > 8 && (
-            <p className="mt-2 text-xs text-ink-tertiary">+ {warnings.length - 8} weitere Warnungen</p>
-          )}
         </Card>
       )}
 
-      {/* Einkauf */}
-      <section>
-        <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink-secondary">
-          <span className="inline-block h-2 w-2 rounded-full bg-[#8ab4f8]" /> Einkauf
-        </h2>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-          <StatCard label="Offene Vorbestellungen" value={formatNumber(data.purchase.openPoCount)} href="/purchase-orders" />
-          <StatCard label="Einheiten unterwegs" value={formatNumber(data.purchase.inTransitUnits)} hint="vom Großhändler versendet" href="/purchase-orders" />
-          <StatCard label="Offener Einkaufswert" value={formatEur(data.purchase.openPurchaseValueCents)} hint="noch nicht eingetroffen" />
-        </div>
-      </section>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <StatCard label="Lagerwert" value={formatEur(data.inventory.valueCents)} hint="EK netto, was da ist" href="/inventory" />
+        <StatCard label="Im Lager" value={formatNumber(data.inventory.totalOnHand)} hint="Stück" href="/inventory" />
+        <StatCard label="Kommt noch" value={formatNumber(data.purchase.openUnits)} hint={`aus ${data.purchase.openPoCount} Vorbestellungen`} href="/purchase-orders" />
+        <StatCard label="Wert, der noch kommt" value={formatEur(data.purchase.openPurchaseValueCents)} hint="netto" href="/purchase-orders" />
+      </div>
 
-      {/* Lager */}
-      <section>
-        <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink-secondary">
-          <span className="inline-block h-2 w-2 rounded-full bg-[#9fd19a]" /> Lager
-        </h2>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <StatCard label="Lagerwert" value={formatEur(data.inventory.valueCents)} hint="zu Einstandskosten" href="/inventory" />
-          <StatCard label="Gesamtbestand" value={formatNumber(data.inventory.totalOnHand)} href="/inventory" />
-          <StatCard label="Reserviert" value={formatNumber(data.inventory.totalReserved)} hint="für Kunden" />
-          <StatCard label="Frei verfügbar" value={formatNumber(data.inventory.totalAvailable)} />
-        </div>
-        {data.inventory.recentReceipts.length > 0 && (
-          <div className="mt-3 rounded-lg border border-border bg-surface px-4 py-3">
-            <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-tertiary">
-              Kürzlich eingetroffen
-            </h3>
-            <ul className="flex flex-col gap-1">
-              {data.inventory.recentReceipts.map((r) => (
-                <li key={r.id} className="flex items-center justify-between gap-2 text-sm">
-                  <Link href={`/purchase-orders/${r.poId}`} className="min-w-0 truncate hover:text-accent">
-                    {r.productName}
-                  </Link>
-                  <span className="tnum shrink-0 text-ink-secondary">
-                    +{formatNumber(r.qty)} · {formatDate(r.receivedAt)}
+      <div className="flex flex-wrap gap-2">
+        <LinkButton href="/inventory?buchen=1" variant="primary">
+          Buchungsliste einfügen
+        </LinkButton>
+        <LinkButton href="/purchase-orders">Lieferung angekommen</LinkButton>
+        <LinkButton href="/inventory">Bestand ansehen</LinkButton>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card title="Zuletzt gebucht">
+          {recent.length === 0 ? (
+            <p className="text-sm text-ink-tertiary">Noch keine Buchungen.</p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-border">
+              {recent.map((t) => (
+                <li key={t.id} className="flex items-center gap-3 py-2 text-sm">
+                  <span
+                    className={`tnum w-10 shrink-0 text-right font-semibold ${t.qty < 0 ? "text-danger" : "text-ok"}`}
+                  >
+                    {t.qty > 0 ? `+${t.qty}` : t.qty}
                   </span>
+                  <span className="min-w-0 flex-1">
+                    <Link href={`/products/${t.product.id}`} className="block truncate hover:text-accent">
+                      {t.product.name}
+                    </Link>
+                    {t.note && <span className="block truncate text-xs text-ink-tertiary">{t.note}</span>}
+                  </span>
+                  <span className="tnum shrink-0 text-xs text-ink-tertiary">{formatDate(t.createdAt)}</span>
                 </li>
               ))}
             </ul>
-          </div>
-        )}
-      </section>
+          )}
+        </Card>
 
-      {/* Kunden */}
-      <section>
-        <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink-secondary">
-          <span className="inline-block h-2 w-2 rounded-full bg-[#ab9df2]" /> Kunden
-        </h2>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <StatCard label="Offene Bestellungen" value={formatNumber(data.sales.openOrderCount)} href="/customer-orders" />
-          <StatCard
-            label="Zu versenden"
-            value={formatNumber(data.sales.toShipCount)}
-            tone={data.sales.toShipCount > 0 ? "warn" : "default"}
-            href="/customer-orders?filter=ready"
-          />
-          <StatCard label="Unterwegs zum Kunden" value={formatNumber(data.sales.inTransitCount)} href="/shipments" />
-          <StatCard label="Bruttomarge (30 Tage)" value={formatPercent(data.finance.grossMarginPct)} hint="auf versendete Ware" href="/reports" />
-        </div>
-      </section>
+        <Card title="Größte Posten im Lager">
+          {top.length === 0 ? (
+            <p className="text-sm text-ink-tertiary">Nichts im Lager.</p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-border">
+              {top.map(([id, p]) => (
+                <li key={id} className="flex items-center gap-3 py-2 text-sm">
+                  <Link href={`/products/${id}`} className="min-w-0 flex-1 truncate hover:text-accent">
+                    {p.name}
+                  </Link>
+                  <span className="tnum shrink-0 text-ink-secondary">{formatNumber(p.qty)} Stk.</span>
+                  <span className="tnum w-28 shrink-0 text-right font-medium">{formatEur(p.value)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
     </div>
   );
 }

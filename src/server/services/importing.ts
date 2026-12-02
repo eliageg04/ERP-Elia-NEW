@@ -90,6 +90,8 @@ export function parseMoneyToCents(raw: string | undefined | null): number | null
   // "1.234,56" (de) vs "1,234.56" (en) vs "1234.56"
   if (/,\d{1,2}$/.test(s)) {
     s = s.replace(/\./g, "").replace(",", ".");
+  } else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) {
+    s = s.replace(/\./g, ""); // „4.200“ = viertausendzweihundert
   } else {
     s = s.replace(/,/g, "");
   }

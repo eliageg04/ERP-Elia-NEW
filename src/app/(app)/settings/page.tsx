@@ -2,22 +2,36 @@ import Link from "next/link";
 import { getCurrentUser } from "@/server/auth";
 import { PageHeader, Card } from "@/components/ui";
 import { ActionButton } from "@/components/form";
-import { resetAllDataAction } from "@/server/actions/settings";
+import { backupNowAction, resetAllDataAction } from "@/server/actions/settings";
+import { backupsSupported, lastBackupAt, listBackups } from "@/server/services/backup";
+import { formatDateTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Einstellungen" };
 
 const SECTIONS = [
-  { href: "/settings/company", title: "Unternehmen", desc: "Firmenname, Standardwährung, Zielmarge" },
-  { href: "/settings/units", title: "Einheiten", desc: "Stück, Box, Case, Display … und eigene Einheiten" },
-  { href: "/settings/users", title: "Benutzer & Rollen", desc: "Admin, Mitarbeiter, Nur-lesen (nur Admin)" },
-  { href: "/settings/integrations", title: "Integrationen", desc: "UPS-Tracking, Lexware-Import, weitere Carrier" },
-  { href: "/settings/mappings", title: "Produkt-Mappings", desc: "Gelernte Lieferanten-Bezeichnungen und Einheiten-Faktoren" },
-  { href: "/audit-log", title: "Audit Log", desc: "Alle Änderungen nachvollziehen (wer, wann, was)" },
+  { href: "/lexware", title: "Lexware", desc: "Verbindung, Abgleich, Zoll24-Ordner" },
+  { href: "/settings/users", title: "Benutzer", desc: "Wer darf ins ERP (nur Admin)" },
+  { href: "/settings/company", title: "Unternehmen", desc: "Firmenname, Währung" },
+];
+
+// Selten gebraucht – nicht im Menü, aber erreichbar
+const MORE = [
+  { href: "/products", label: "Produktliste" },
+  { href: "/inventory/movements", label: "Alle Lagerbewegungen" },
+  { href: "/imports", label: "Import (CSV/Excel)" },
+  { href: "/customer-orders", label: "Kundenbestellungen" },
+  { href: "/shipments", label: "Versand" },
+  { href: "/settings/integrations", label: "Integrationen (UPS, KI)" },
+  { href: "/settings/units", label: "Einheiten" },
+  { href: "/settings/mappings", label: "Produkt-Zuordnungen" },
+  { href: "/audit-log", label: "Änderungsprotokoll" },
 ];
 
 export default async function SettingsPage() {
   const user = await getCurrentUser();
+  const lastBackup = backupsSupported() ? await lastBackupAt() : null;
+  const backupCount = backupsSupported() ? listBackups().length : 0;
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Einstellungen" />
@@ -54,17 +68,43 @@ export default async function SettingsPage() {
         </div>
       </Card>
 
-      <Card title="Backups">
-        <p className="text-sm text-ink-secondary">
-          Die gesamte Datenbank ist eine einzelne SQLite-Datei (<code className="rounded bg-canvas px-1">prisma/erp.db</code>).
-          Mit <code className="rounded bg-canvas px-1">npm run db:backup</code> wird eine zeitgestempelte Kopie unter{" "}
-          <code className="rounded bg-canvas px-1">backups/</code> abgelegt (rotierend, 30 Stände).
-          Für automatische Backups einen täglichen Cron-Job einrichten – Details im README.
-        </p>
+      <Card title="Sicherung">
+        {backupsSupported() ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            <p className="text-ink-secondary">
+              Das ERP sichert sich jeden Tag automatisch (die letzten 30 Tage bleiben im Ordner{" "}
+              <span className="font-mono text-xs">backups</span>).
+              <br />
+              Letzte Sicherung: <span className="font-medium text-ink">{lastBackup ? formatDateTime(lastBackup) : "noch keine"}</span>
+              {backupCount > 0 && <span className="text-ink-tertiary"> · {backupCount} Sicherungen vorhanden</span>}
+            </p>
+            <ActionButton action={backupNowAction} size="md">
+              Jetzt sichern
+            </ActionButton>
+          </div>
+        ) : (
+          <p className="text-sm text-ink-secondary">Die Online-Version wird vom Hoster gesichert.</p>
+        )}
+      </Card>
+
+      <Card title="Weitere Bereiche">
+        <div className="flex flex-wrap gap-2">
+          {MORE.map((m) => (
+            <Link
+              key={m.href}
+              href={m.href}
+              className="rounded-full border border-border-strong px-3 py-1 text-sm text-ink-secondary hover:bg-canvas hover:text-ink"
+            >
+              {m.label}
+            </Link>
+          ))}
+        </div>
       </Card>
 
       {user?.role === "ADMIN" && (
-        <Card title="Alles auf null (Daten-Reset)">
+        <details className="rounded-xl border border-danger/30 bg-surface">
+          <summary className="cursor-pointer select-none px-4 py-3 text-sm text-danger">Gefahrenbereich: alles auf null</summary>
+          <div className="border-t border-border px-4 py-4">
           <p className="mb-3 text-sm text-ink-secondary">
             Löscht <strong>alle Produkte, Bestände, Vorbestellungen, Verkäufe, Rechnungen und Importe</strong> –
             für einen sauberen Neustart mit frischen Import-Dateien. Großhändler, Kunden, Benutzer und
@@ -78,7 +118,9 @@ export default async function SettingsPage() {
           >
             Alle Daten löschen
           </ActionButton>
-        </Card>
+          <p className="mt-2 text-xs text-ink-tertiary">Vor dem Löschen wird automatisch eine Sicherung angelegt.</p>
+          </div>
+        </details>
       )}
 
       {user?.role !== "ADMIN" && (

@@ -7,6 +7,8 @@ import { PageHeader, StatCard, Table, THead, Th, Td, Tr, LinkButton, EmptyState 
 import { formatEur, toEurCents } from "@/lib/money";
 import { formatDate, formatNumber } from "@/lib/format";
 import { OpeningStockForm } from "./opening-stock-form";
+import { BookingListPanel, QuickBook } from "./booking";
+import { TableSearch } from "@/components/table-search";
 import { PoDeliveredButton } from "../purchase-orders/po-card-actions";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +30,7 @@ type IncomingRow = {
 function IncomingOrders({ rows }: { rows: IncomingRow[] }) {
   if (rows.length === 0) return null;
   return (
-    <details className="mt-6 rounded-xl border border-border bg-surface" open>
+    <details className="mt-6 rounded-xl border border-border bg-surface">
       <summary className="cursor-pointer select-none px-4 py-3 text-sm font-semibold text-ink-secondary hover:bg-canvas/60">
         Kommt noch: {rows.length} {rows.length === 1 ? "Lieferung" : "Lieferungen"} offen
       </summary>
@@ -53,10 +55,9 @@ function IncomingOrders({ rows }: { rows: IncomingRow[] }) {
 export default async function InventoryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; all?: string }>;
+  searchParams: Promise<{ all?: string; buchen?: string }>;
 }) {
   const params = await searchParams;
-  const q = params.q?.trim() ?? "";
   const showAll = params.all === "1";
 
   const [inventoryValue, stockMap, lots, products, openPos] = await Promise.all([
@@ -66,10 +67,7 @@ export default async function InventoryPage({
       where: { qtyRemaining: { gt: 0 } },
       select: { productId: true, qtyRemaining: true, landedUnitCostEurCents: true },
     }),
-    db.product.findMany({
-      where: q ? { OR: [{ name: { contains: q } }, { sku: { contains: q } }] } : {},
-      orderBy: { name: "asc" },
-    }),
+    db.product.findMany({ orderBy: { name: "asc" } }),
     db.purchaseOrder.findMany({
       where: { status: { in: OPEN_PO_STATUSES } },
       include: { supplier: true, lines: { include: { product: true } } },
@@ -151,6 +149,10 @@ export default async function InventoryPage({
     .filter((r) => showAll || r.stock.onHand > 0 || r.stock.reserved > 0 || r.incoming > 0)
     .sort((a, b) => b.valueCents - a.valueCents || b.incoming - a.incoming);
 
+  const bookingProducts = products
+    .filter((p) => p.active || (stockMap.get(p.id)?.onHand ?? 0) > 0)
+    .map((p) => ({ id: p.id, name: p.name, onHand: stockMap.get(p.id)?.onHand ?? 0 }));
+
   // Summenzeile über die angezeigten Zeilen
   const sum = rows.reduce(
     (acc, r) => {
@@ -166,56 +168,47 @@ export default async function InventoryPage({
     <div>
       <PageHeader
         title="Bestand"
-        subtitle={`${rows.length} Produkte`}
-        actions={<LinkButton href="/inventory/movements">Bewegungen ansehen</LinkButton>}
+        subtitle={`${rows.length} Produkte${showAll ? " (auch ohne Bestand)" : ""}`}
+        actions={<LinkButton href="/inventory/movements">Verlauf</LinkButton>}
       />
 
       {/* Kennzahlen */}
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <StatCard label="Lagerwert" value={formatEur(inventoryValue.valueCents)} hint="Einkaufswert netto, was da ist" />
+        <StatCard label="Lagerwert" value={formatEur(inventoryValue.valueCents)} hint="EK netto, was da ist" />
         <StatCard label="Im Lager" value={formatNumber(totalOnHand)} hint="Stück" />
-        <StatCard label="Kommt noch" value={formatNumber(totalIncoming)} hint="Stück aus Vorbestellungen" />
-        <StatCard label="Wert, der noch kommt" value={formatEur(incomingValue)} hint="netto" />
+        <StatCard label="Kommt noch" value={formatNumber(totalIncoming)} hint="Stück aus Vorbestellungen" href="/purchase-orders" />
+        <StatCard label="Wert, der noch kommt" value={formatEur(incomingValue)} hint="netto" href="/purchase-orders" />
       </div>
 
-      <OpeningStockForm
-        products={products
-          .filter((p) => p.active)
-          .map((p) => ({ id: p.id, name: p.name }))}
-      />
-
-      {/* Filter */}
-      <form method="get" className="mb-4 flex flex-wrap items-center gap-2">
-        <input
-          type="search"
-          name="q"
-          defaultValue={q}
-          placeholder="Produkt suchen…"
-          className="w-64 rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-sm placeholder:text-ink-tertiary focus:border-accent focus:outline-none"
+      {/* Buchen */}
+      <div className="mb-4 flex flex-wrap items-start gap-2">
+        <BookingListPanel products={bookingProducts} open={params.buchen === "1"} />
+        <OpeningStockForm
+          products={products
+            .filter((p) => p.active)
+            .map((p) => ({ id: p.id, name: p.name }))}
         />
-        <label className="flex items-center gap-1.5 text-sm text-ink-secondary">
-          <input type="checkbox" name="all" value="1" defaultChecked={showAll} />
-          Alle Produkte zeigen
-        </label>
-        <button
-          type="submit"
-          className="rounded-md border border-border-strong bg-surface px-3 py-1.5 text-sm font-medium hover:bg-canvas"
+      </div>
+
+      {/* Suche */}
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <TableSearch targetId="bestand" />
+        <Link
+          href={showAll ? "/inventory" : "/inventory?all=1"}
+          className="text-sm text-ink-secondary hover:text-accent"
         >
-          Filtern
-        </button>
-      </form>
+          {showAll ? "Nur Produkte mit Bestand" : "Auch Produkte ohne Bestand zeigen"}
+        </Link>
+      </div>
 
       {rows.length === 0 ? (
         <EmptyState
           title="Kein Bestand gefunden"
-          hint={
-            q
-              ? "Suchbegriff anpassen oder „Alle Produkte zeigen“ aktivieren."
-              : "Aktuell ist nichts im Lager und nichts unterwegs."
-          }
+          hint="Aktuell ist nichts im Lager und nichts unterwegs."
           action={<LinkButton href="/inventory?all=1">Alle Produkte zeigen</LinkButton>}
         />
       ) : (
+        <div id="bestand">
         <Table>
           <THead>
             <tr>
@@ -224,11 +217,12 @@ export default async function InventoryPage({
               <Th align="right">Kommt noch</Th>
               <Th align="right">Ø EK</Th>
               <Th align="right">Warenwert</Th>
+              <Th align="right"></Th>
             </tr>
           </THead>
           <tbody>
             {rows.map((r) => (
-              <Tr key={r.product.id} muted={!r.product.active}>
+              <Tr key={r.product.id} muted={!r.product.active} search={r.product.name}>
                 <Td>
                   <Link href={`/products/${r.product.id}`} className="font-medium hover:text-accent">
                     {r.product.name}
@@ -253,6 +247,11 @@ export default async function InventoryPage({
                 <Td align="right" className="font-medium">
                   {formatEur(r.valueCents)}
                 </Td>
+                <Td align="right">
+                  {r.stock.onHand > 0 && (
+                    <QuickBook productId={r.product.id} productName={r.product.name} onHand={r.stock.onHand} />
+                  )}
+                </Td>
               </Tr>
             ))}
           </tbody>
@@ -263,9 +262,11 @@ export default async function InventoryPage({
               <Td align="right">{sum.incoming > 0 ? formatNumber(sum.incoming) : "–"}</Td>
               <Td align="right" />
               <Td align="right">{formatEur(sum.valueCents)}</Td>
+              <Td align="right" />
             </tr>
           </tfoot>
         </Table>
+        </div>
       )}
 
       <IncomingOrders rows={incomingRows} />

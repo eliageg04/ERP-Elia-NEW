@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { db } from "@/server/db";
 import { PageHeader, Table, THead, Th, Td, Tr, LinkButton, EmptyState } from "@/components/ui";
+import { TableSearch } from "@/components/table-search";
 import { formatEur, toEurCents } from "@/lib/money";
 import { formatNumber } from "@/lib/format";
 
@@ -64,23 +65,9 @@ export default async function SuppliersPage({
         }
       />
 
-      {/* Filter */}
-      <form method="get" className="mb-4 flex flex-wrap items-center gap-2">
-        <input
-          type="search"
-          name="q"
-          defaultValue={q}
-          placeholder="Name, Code, Kontakt, Ort…"
-          className="w-64 rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-sm placeholder:text-ink-tertiary focus:border-accent focus:outline-none"
-        />
-        <label className="flex items-center gap-1.5 text-sm text-ink-secondary">
-          <input type="checkbox" name="archived" value="1" defaultChecked={showArchived} />
-          Archivierte zeigen
-        </label>
-        <button type="submit" className="rounded-md border border-border-strong bg-surface px-3 py-1.5 text-sm font-medium hover:bg-canvas">
-          Filtern
-        </button>
-      </form>
+      <div className="mb-4">
+        <TableSearch targetId="grosshaendler" placeholder="Großhändler suchen…" />
+      </div>
 
       {suppliers.length === 0 ? (
         <EmptyState
@@ -89,11 +76,11 @@ export default async function SuppliersPage({
           action={<LinkButton href="/suppliers/new" variant="primary">Neuer Großhändler</LinkButton>}
         />
       ) : (
+        <div id="grosshaendler">
         <Table>
           <THead>
             <tr>
               <Th>Großhändler</Th>
-              <Th>Kontakt</Th>
               <Th align="right">Rechnungen</Th>
               <Th align="right">Einkauf netto</Th>
               <Th align="right">Offen vorbestellt</Th>
@@ -103,19 +90,17 @@ export default async function SuppliersPage({
             {suppliers.map((s) => {
               const stats = statsMap.get(s.id);
               return (
-                <Tr key={s.id} muted={!s.active}>
+                <Tr key={s.id} muted={!s.active} search={`${s.name} ${s.aliases ?? ""}`}>
                   <Td>
                     <Link href={`/suppliers/${s.id}`} className="font-medium hover:text-accent">
                       {s.name}
                     </Link>
-                    <span className="block text-xs text-ink-tertiary">
-                      {s.aliases ? `auch: ${s.aliases.split(/\n|,/).map((a) => a.trim()).filter(Boolean).join(", ")}` : s.code}
-                      {!s.active && " · archiviert"}
-                    </span>
-                  </Td>
-                  <Td>
-                    <span className="text-ink-secondary">{s.contactName ?? "–"}</span>
-                    {s.email && <span className="block text-xs text-ink-tertiary">{s.email}</span>}
+                    {(s.aliases || !s.active) && (
+                      <span className="block text-xs text-ink-tertiary">
+                        {s.aliases ? `auch: ${s.aliases.split(/\n|,/).map((a) => a.trim()).filter(Boolean).join(", ")}` : ""}
+                        {!s.active && " · archiviert"}
+                      </span>
+                    )}
                   </Td>
                   <Td align="right">{s.invoiceCount > 0 ? formatNumber(s.invoiceCount) : "–"}</Td>
                   <Td align="right" className="font-medium">
@@ -129,6 +114,7 @@ export default async function SuppliersPage({
             })}
           </tbody>
         </Table>
+        </div>
       )}
     </div>
   );

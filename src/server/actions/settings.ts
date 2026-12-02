@@ -1,5 +1,6 @@
 "use server";
 
+import { backupsSupported, createBackup } from "../services/backup";
 import { db } from "../db";
 import { requireRole } from "../auth";
 import { AppError } from "../errors";
@@ -266,6 +267,8 @@ export async function resetAllDataAction(_prev: ActionState, formData: FormData)
   return runAction(async () => {
     const admin = await requireRole("ADMIN");
     void formData;
+    // Vorher sichern – falls der Klick ein Versehen war
+    if (backupsSupported()) await createBackup();
     await db.$transaction((tx) => wipeBusinessData(tx), { timeout: 60_000 });
     await writeAudit({
       userId: admin.id,
@@ -275,5 +278,14 @@ export async function resetAllDataAction(_prev: ActionState, formData: FormData)
       comment:
         "Kompletter Daten-Reset: Produkte, Bestände, Bestellungen, Verkäufe, Rechnungen und Importe gelöscht",
     });
+  });
+}
+
+/** Sicherung der Datenbank sofort anlegen. */
+export async function backupNowAction(_prev: ActionState, _formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireRole("STAFF");
+    if (!backupsSupported()) throw new AppError("Backups gibt es nur für die lokale Datenbank auf dem Mac.");
+    await createBackup();
   });
 }

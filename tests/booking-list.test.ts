@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import { parseAmount, parseBookingText, resolveBookings } from "@/lib/booking-list";
+
+const products = [
+  { id: "p1", name: "Flagship Football 2026 Case", onHand: 4 },
+  { id: "p2", name: "Chrome Boxing 2024 Case", onHand: 2 },
+  { id: "p3", name: "Gilded Baseball Case", onHand: 1 },
+  { id: "p4", name: "NFL Chrome Hobby Case", onHand: 0 },
+];
+
+describe("parseAmount", () => {
+  it("versteht deutsche und englische Schreibweise", () => {
+    expect(parseAmount("3.647,06 €")).toBe(3647.06);
+    expect(parseAmount("474,79")).toBe(474.79);
+    expect(parseAmount("4200")).toBe(4200);
+    expect(parseAmount("4.200")).toBe(4200);
+    expect(parseAmount("4,200.50")).toBe(4200.5);
+    expect(parseAmount("Verkauf")).toBeNull();
+  });
+});
+
+describe("parseBookingText", () => {
+  it("liest Semikolon-, Tabellen- und Freitextzeilen", () => {
+    const rows = parseBookingText(
+      [
+        "Produkt;Menge;EK;Grund",
+        "Flagship Football 2026 Case; -4; ; Verkauf RE1001 Kunde A",
+        "| Chrome Boxing 2024 Case | −2 | Verkauf RE1002 |",
+        "|---|---:|---|",
+        "Museum Baseball Box\t+4 à 474,79 €\tEinkauf Lieferant X",
+        "Gilded Baseball Case +3 à 4.200 Lieferant Y R-77",
+        "",
+        "# Kommentar",
+      ].join("\n")
+    );
+    expect(rows).toHaveLength(4);
+    expect(rows[0]).toMatchObject({ name: "Flagship Football 2026 Case", qty: -4, unitCostCents: null, note: "Verkauf RE1001 Kunde A" });
+    expect(rows[1]).toMatchObject({ name: "Chrome Boxing 2024 Case", qty: -2, note: "Verkauf RE1002" });
+    expect(rows[2]).toMatchObject({ name: "Museum Baseball Box", qty: 4, unitCostCents: 47479, note: "Einkauf Lieferant X" });
+    expect(rows[3]).toMatchObject({ name: "Gilded Baseball Case", qty: 3, unitCostCents: 420000, note: "Lieferant Y R-77" });
+    expect(rows.every((r) => r.error === null)).toBe(true);
+  });
+
+  it("erkennt die Richtung ohne Vorzeichen aus dem Text oder fragt nach", () => {
+    const rows = parseBookingText("Flagship Football 2026 Case;4;;Verkauf RE1001\nGilded Baseball Case;2\nNFL Chrome Hobby Case;1;4440");
+    expect(rows[0].qty).toBe(-4);
+    expect(rows[1].error).toMatch(/\+/);
+    expect(rows[2]).toMatchObject({ qty: 1, unitCostCents: 444000, error: null });
+  });
+});
+
+describe("resolveBookings", () => {
+  it("ordnet Produkte zu und prüft den Bestand", () => {
+    const rows = resolveBookings(
+      [
+        "flagship football 2026 case; -3",
+        "Flagship Football 2026 Case; -2",
+        "Boxing 2024; -1",
+        "NFL Chrome Hobby Case; +1; 4440; Lieferant Z",
+        "NFL Chrome Hobby Case; -1; ; Verkauf RE1003",
+        "Gänzlich neues Produkt; +2",
+        "Gänzlich neues Produkt 2; +2; 100",
+        "Unbekannt; -1",
+      ].join("\n"),
+      products
+    );
+    expect(rows[0]).toMatchObject({ productId: "p1", error: null });
+    expect(rows[1].error).toMatch(/Nur 1 im Lager/);
+    expect(rows[2]).toMatchObject({ productId: "p2", productName: "Chrome Boxing 2024 Case", error: null });
+    expect(rows[3]).toMatchObject({ productId: "p4", error: null });
+    expect(rows[4]).toMatchObject({ productId: "p4", error: null }); // Zugang davor zählt mit
+    expect(rows[5]).toMatchObject({ isNew: true });
+    expect(rows[5].error).toMatch(/EK/);
+    expect(rows[6]).toMatchObject({ isNew: true, error: null });
+    expect(rows[7].error).toMatch(/nicht im ERP/);
+  });
+});

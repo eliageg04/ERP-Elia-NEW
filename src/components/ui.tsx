@@ -21,11 +21,7 @@ export function PageHeader({
 }) {
   return (
     <div className="mb-6">
-      {backHref && (
-        <Link href={backHref} className="mb-1 inline-block text-sm text-ink-tertiary hover:text-ink">
-          ← {backLabel ?? "Zurück"}
-        </Link>
-      )}
+      {/* Zurück läuft über den globalen Zurück-Knopf oben links (backHref bleibt für Kompatibilität) */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
@@ -207,13 +203,17 @@ export function Tr({
   children,
   className,
   muted,
+  search,
 }: {
   children: React.ReactNode;
   className?: string;
   muted?: boolean;
+  /** Suchtext für die Sofort-Suche (TableSearch) */
+  search?: string;
 }) {
   return (
     <tr
+      data-search={search?.toLowerCase()}
       className={cn(
         "border-b border-border last:border-b-0 hover:bg-canvas/60",
         muted && "opacity-60",
