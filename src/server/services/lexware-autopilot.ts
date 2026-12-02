@@ -575,6 +575,14 @@ export async function acceptAllSuggestions(userId: string | null): Promise<{ boo
   for (const doc of docs) {
     const open = doc.lines.filter((l) => l.status === "OPEN");
     if (open.length === 0 || !open.every((l) => isCompleteSuggestion(doc.kind, l))) continue;
+    // Verkäufe mit zu wenig Bestand bleiben als Frage stehen (Teilmenge/Durchläufer klärt Elia)
+    let enough = true;
+    for (const l of open) {
+      if (doc.kind === "SALE" && l.decision === "FROM_STOCK" && l.productId) {
+        if ((await getStock(l.productId)).onHand < (l.caseQty ?? 0)) enough = false;
+      }
+    }
+    if (!enough) continue;
     try {
       await resolveDoc(
         doc.id,

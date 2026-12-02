@@ -19,18 +19,20 @@ export function PoForm({
   action,
   suppliers,
   po,
+  defaultSupplierId,
 }: {
   action: FormAction;
   suppliers: Array<{ id: string; name: string; currency: string }>;
   po?: PoHeaderData;
+  defaultSupplierId?: string;
 }) {
   const isEdit = Boolean(po);
   return (
     <ActionForm action={action} className="flex max-w-2xl flex-col gap-4">
       {po && <input type="hidden" name="id" value={po.id} />}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Lieferant" required className="sm:col-span-2">
-          <Select name="supplierId" required defaultValue={po?.supplierId ?? ""}>
+        <Field label="Großhändler" required className="sm:col-span-2">
+          <Select name="supplierId" required defaultValue={po?.supplierId ?? defaultSupplierId ?? ""}>
             <option value="">– wählen –</option>
             {suppliers.map((s) => (
               <option key={s.id} value={s.id}>
@@ -55,7 +57,7 @@ export function PoForm({
         </Field>
       </div>
       <div>
-        <SubmitButton>{isEdit ? "Kopfdaten speichern" : "Bestellung anlegen"}</SubmitButton>
+        <SubmitButton>{isEdit ? "Speichern" : "Weiter zu den Positionen"}</SubmitButton>
       </div>
     </ActionForm>
   );

@@ -212,7 +212,14 @@ export default async function LexwarePage() {
   const readyCount = openDocs.filter(
     (d) =>
       d.lines.some((l) => l.status === "OPEN") &&
-      d.lines.filter((l) => l.status === "OPEN").every((l) => isCompleteSuggestion(d.kind, l))
+      d.lines
+        .filter((l) => l.status === "OPEN")
+        .every(
+          (l) =>
+            isCompleteSuggestion(d.kind, l) &&
+            // Verkauf aus dem Lager nur, wenn genug da ist
+            !(d.kind === "SALE" && l.decision === "FROM_STOCK" && (stockByProduct.get(l.productId ?? "") ?? 0) < (l.caseQty ?? 0))
+        )
   ).length;
   const running = isSyncRunning();
 
@@ -309,7 +316,9 @@ export default async function LexwarePage() {
         {openDocs.length === 0 ? (
           <EmptyState title="Keine offenen Fragen" hint="Alles aus Lexware ist im Lager verbucht." />
         ) : (
-          openDocs.map((doc) => <QuestionCard key={doc.id} doc={doc} products={products} aiEnabled={Boolean(aiKey)} stock={stockByProduct} />)
+          openDocs.map((doc) => <div key={doc.id} data-doc={doc.number ?? doc.id}>
+              <QuestionCard doc={doc} products={products} aiEnabled={Boolean(aiKey)} stock={stockByProduct} />
+            </div>)
         )}
       </section>
 

@@ -214,9 +214,9 @@ export default async function InventoryPage({
             <tr>
               <Th>Produkt</Th>
               <Th align="right">Im Lager</Th>
-              <Th align="right">Kommt noch</Th>
-              <Th align="right">Ø EK</Th>
-              <Th align="right">Warenwert</Th>
+              <Th align="right" className="hidden sm:table-cell">Kommt noch</Th>
+              <Th align="right" className="hidden md:table-cell">Ø EK</Th>
+              <Th align="right" className="hidden sm:table-cell">Warenwert</Th>
               <Th align="right"></Th>
             </tr>
           </THead>
@@ -229,8 +229,13 @@ export default async function InventoryPage({
                   </Link>
                   {!r.product.active && <span className="block text-xs text-ink-tertiary">archiviert</span>}
                   {r.suppliersLabel && (
-                    <span className="block text-xs text-ink-tertiary">kommt von {r.suppliersLabel}</span>
+                    <span className="hidden text-xs text-ink-tertiary sm:block">kommt von {r.suppliersLabel}</span>
                   )}
+                  {/* Handy: Wert und „kommt noch“ unter dem Namen statt eigener Spalten */}
+                  <span className="block text-xs text-ink-tertiary sm:hidden">
+                    {formatEur(r.valueCents)}
+                    {r.incoming > 0 && ` · kommt noch ${formatNumber(r.incoming)}`}
+                  </span>
                 </Td>
                 <Td align="right" className="font-medium">
                   {formatNumber(r.stock.onHand)}
@@ -240,11 +245,11 @@ export default async function InventoryPage({
                     </span>
                   )}
                 </Td>
-                <Td align="right">
+                <Td align="right" className="hidden sm:table-cell">
                   {r.incoming > 0 ? <span className="font-medium text-info">{formatNumber(r.incoming)}</span> : "–"}
                 </Td>
-                <Td align="right">{formatEur(r.avgLandedCents)}</Td>
-                <Td align="right" className="font-medium">
+                <Td align="right" className="hidden md:table-cell">{formatEur(r.avgLandedCents)}</Td>
+                <Td align="right" className="hidden font-medium sm:table-cell">
                   {formatEur(r.valueCents)}
                 </Td>
                 <Td align="right">
@@ -259,9 +264,9 @@ export default async function InventoryPage({
             <tr className="border-t border-border bg-canvas font-medium">
               <Td>Summe ({rows.length} Produkte)</Td>
               <Td align="right">{formatNumber(sum.onHand)}</Td>
-              <Td align="right">{sum.incoming > 0 ? formatNumber(sum.incoming) : "–"}</Td>
-              <Td align="right" />
-              <Td align="right">{formatEur(sum.valueCents)}</Td>
+              <Td align="right" className="hidden sm:table-cell">{sum.incoming > 0 ? formatNumber(sum.incoming) : "–"}</Td>
+              <Td align="right" className="hidden md:table-cell" />
+              <Td align="right" className="hidden sm:table-cell">{formatEur(sum.valueCents)}</Td>
               <Td align="right" />
             </tr>
           </tfoot>

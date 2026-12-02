@@ -119,7 +119,7 @@ export default async function PurchaseOrderDetailPage({ params }: { params: Prom
         <StatCard label="Warenwert netto" value={formatEur(goodsValueEur)} />
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <div className="flex flex-col gap-6 xl:col-span-2">
           <Card title="Positionen">
             {po.lines.length === 0 ? (

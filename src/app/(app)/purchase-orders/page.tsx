@@ -119,22 +119,27 @@ async function PoList() {
     const search = [po.supplierOrderNumber, po.supplier.name, ...po.lines.map((l) => l.product.name)].join(" ");
     return (
       <div key={po.id} data-search={search.toLowerCase()} className="border-b border-border px-4 py-3 last:border-b-0">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <Link href={`/purchase-orders/${po.id}`} className="min-w-[9rem] font-medium hover:text-accent">
-            {po.supplierOrderNumber ?? <span className="text-warn">Rechnungsnr. fehlt</span>}
-          </Link>
-          <span className="min-w-0 flex-1 text-sm text-ink-secondary">{po.supplier.name}</span>
-          <span className="tnum text-xs text-ink-tertiary">{formatDate(po.orderedAt)}</span>
-          <span className="tnum w-28 text-right text-sm font-medium">{formatEur(valueEur)}</span>
-          {!po.paidAt && isOpen && <PoPaidButton poId={po.id} paid={false} />}
-          {isOpen && openLines.length > 1 && <PoDeliveredButton poId={po.id} label="✓ Alles angekommen" size="sm" />}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <Link href={`/purchase-orders/${po.id}`} className="font-medium hover:text-accent">
+              {po.supplierOrderNumber ?? <span className="text-warn">Rechnungsnr. fehlt</span>}
+            </Link>
+            <span className="block truncate text-xs text-ink-tertiary">
+              {po.supplier.name} · {formatDate(po.orderedAt)}
+            </span>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <span className="tnum text-sm font-medium">{formatEur(valueEur)}</span>
+            {!po.paidAt && isOpen && <PoPaidButton poId={po.id} paid={false} />}
+            {isOpen && openLines.length > 1 && <PoDeliveredButton poId={po.id} label="✓ Alles angekommen" size="sm" />}
+          </div>
         </div>
         {isOpen && (
-          <ul className="mt-1.5 flex flex-col gap-1">
+          <ul className="mt-2 flex flex-col gap-1 border-l-2 border-border pl-3">
             {po.lines.map((l) => {
               const lineOpen = Math.max(0, l.qtyOrdered - arrivedOf(po.id, l.id));
               return (
-                <li key={l.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-0 text-sm sm:pl-[10rem]">
+                <li key={l.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                   <span className="min-w-0 flex-1">
                     <span className="tnum font-medium">{formatNumber(l.qtyOrdered)} ×</span>{" "}
                     <Link href={`/products/${l.productId}`} className="hover:text-accent">
@@ -149,7 +154,7 @@ async function PoList() {
               );
             })}
             {po.lines.length === 0 && (
-              <li className="text-sm text-ink-tertiary sm:pl-[10rem]">
+              <li className="text-sm text-ink-tertiary">
                 Noch keine Positionen –{" "}
                 <Link href={`/purchase-orders/${po.id}`} className="text-accent hover:underline">
                   jetzt erfassen
@@ -159,7 +164,7 @@ async function PoList() {
           </ul>
         )}
         {!isOpen && (
-          <p className="mt-0.5 text-xs text-ink-tertiary sm:pl-[10rem]">
+          <p className="mt-0.5 text-xs text-ink-tertiary">
             {po.lines.map((l) => `${formatNumber(l.qtyOrdered)} × ${l.product.name}`).join(" · ")}
           </p>
         )}

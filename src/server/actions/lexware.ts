@@ -16,6 +16,7 @@ import { maybeRefreshLexwareStats } from "../services/lexware-stats";
 import { scanExportFolder, setZoll24Folder } from "../services/zoll24";
 import { testLexwareKey } from "../services/lexware";
 import { matchProduct, parseAmount, productKey } from "@/lib/booking-list";
+import { revalidatePath } from "next/cache";
 import { runAction, str } from "./helpers";
 import type { ActionState } from "@/components/form";
 
@@ -235,6 +236,8 @@ export async function acceptAllSuggestionsAction(_prev: ActionState, _formData: 
     const user = await requireRole("STAFF");
     const r = await acceptAllSuggestions(user.id);
     if (r.failed.length > 0) {
+      // Teilerfolg: Seite trotzdem aktualisieren, damit Gebuchtes verschwindet
+      revalidatePath("/", "layout");
       throw new AppError(
         `${r.booked} übernommen. Nicht gebucht (bitte einzeln ansehen): ${r.failed.join(" · ")}`
       );

@@ -90,7 +90,7 @@ export default async function DashboardPage() {
         <LinkButton href="/inventory">Bestand ansehen</LinkButton>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card title="Zuletzt gebucht">
           {recent.length === 0 ? (
             <p className="text-sm text-ink-tertiary">Noch keine Buchungen.</p>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useFormStatus } from "react-dom";
 import { cn } from "@/lib/format";
 import { buttonClass } from "@/components/ui";
@@ -161,7 +162,6 @@ export function QuickBook({
   const [open, setOpen] = useState(false);
   const [state, action] = useActionState(quickBookAction, null);
   const lastState = useRef(state);
-  const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (state !== lastState.current) {
@@ -172,21 +172,14 @@ export function QuickBook({
 
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
-    };
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", close);
     document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", esc);
-    };
+    return () => document.removeEventListener("keydown", esc);
   }, [open]);
 
   const isOut = direction === "out";
   return (
-    <div ref={boxRef} className="relative inline-block text-left">
+    <div className="inline-block text-left">
       <button
         type="button"
         onClick={() => setOpen(!open)}
@@ -195,8 +188,13 @@ export function QuickBook({
       >
         {label ?? (isOut ? "− Verkauf" : "+ Zugang")}
       </button>
-      {open && (
-        <div className="absolute right-0 z-30 mt-2 w-72 rounded-xl border border-border-strong bg-surface p-3 shadow-xl">
+      {open &&
+        createPortal(
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 pt-[15vh] backdrop-blur-sm"
+          onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}
+        >
+        <div role="dialog" aria-label={isOut ? "Verkauf buchen" : "Zugang buchen"} className="w-full max-w-sm rounded-xl border border-border-strong bg-surface p-4 shadow-2xl">
           <form action={action} className="flex flex-col gap-2">
             <input type="hidden" name="productId" value={productId} />
             <input type="hidden" name="direction" value={direction} />
@@ -234,10 +232,17 @@ export function QuickBook({
               />
             </label>
             {state?.error && <p className="text-xs text-danger">{state.error}</p>}
-            <Submit>{isOut ? "Ausbuchen" : "Einbuchen"}</Submit>
+            <div className="mt-1 flex items-center gap-3">
+              <Submit>{isOut ? "Ausbuchen" : "Einbuchen"}</Submit>
+              <button type="button" onClick={() => setOpen(false)} className="text-sm text-ink-tertiary hover:text-ink">
+                Abbrechen
+              </button>
+            </div>
           </form>
         </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 }
