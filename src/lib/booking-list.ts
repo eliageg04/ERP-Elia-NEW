@@ -220,7 +220,7 @@ export function resolveBookings(
     const incoming = row.qty > 0 && INCOMING_RE.test(`${row.raw}`);
     const supplier = incoming ? matchSupplier(row.note, suppliers) : null;
     if (!error && incoming) {
-      if (!supplier) error = "Großhändler in der Notiz nennen (wie unter Großhändler), z. B. „kommt · Kossmann RE0932“.";
+      if (!supplier) error = "Großhändler in der Notiz nennen (wie unter Großhändler), z. B. „kommt · Lieferant X R-55“.";
       else if (row.unitCostCents === null) error = "Bitte den EK netto je Stück angeben.";
       else {
         const ref = refTokens(row.note)[0];
