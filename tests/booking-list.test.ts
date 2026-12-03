@@ -94,3 +94,31 @@ describe("Schutz vor Doppelbuchung", () => {
     expect(rows[1].error).toBeNull(); // anderes Produkt, gleiche Rechnung → erlaubt
   });
 });
+
+describe("Ware unterwegs („kommt“)", () => {
+  const suppliers = [
+    { id: "s1", name: "Lieferant Alpha GmbH", aliases: "Alpha Cards" },
+    { id: "s2", name: "Beta Trading Cards", aliases: null },
+  ];
+  it("erkennt Großhändler und legt Vorbestellungen statt Zugängen an", async () => {
+    const { matchSupplier } = await import("@/lib/booking-list");
+    expect(matchSupplier("kommt · Alpha R-55", suppliers)?.id).toBe("s1");
+    expect(matchSupplier("kommt · Beta 12345", suppliers)?.id).toBe("s2");
+    expect(matchSupplier("kommt · Unbekannt", suppliers)).toBeNull();
+    const rows = resolveBookings(
+      "NFL Chrome Hobby Case; +2; 4.415,88; kommt · Alpha R-55\nNFL Chrome Hobby Case; -1; ; Verkauf RE1004\nGilded Baseball Case; +1; ; kommt · Beta\nGilded Baseball Case; +1; 100; kommt · Niemand",
+      products,
+      new Set(),
+      suppliers
+    );
+    expect(rows[0]).toMatchObject({ incoming: true, supplierId: "s1", error: null });
+    expect(rows[1].error).toMatch(/Nur 0 im Lager/); // unterwegs zählt nicht als Bestand
+    expect(rows[2].error).toMatch(/EK/);
+    expect(rows[3].error).toMatch(/Großhändler/);
+  });
+
+  it("sperrt Vorbestellungen, deren Rechnungsnummer es schon gibt", () => {
+    const rows = resolveBookings("Gilded Baseball Case; +1; 100; kommt · Alpha R-55", products, new Set(), suppliers, new Set(["R-55"]));
+    expect(rows[0].error).toMatch(/gibt es schon/);
+  });
+});

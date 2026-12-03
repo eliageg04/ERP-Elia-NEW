@@ -6,7 +6,8 @@ import { AppError } from "../errors";
 import { writeAudit } from "../audit";
 import { getStockMap, postInbound, postOutbound } from "../services/inventory";
 import { findOrCreateProduct } from "../services/matching";
-import { resolveBookings, type ParsedBooking } from "@/lib/booking-list";
+import { refTokens, resolveBookings, type ParsedBooking } from "@/lib/booking-list";
+import { nextNumber } from "../numbering";
 import { bookedRefs } from "../services/booked-refs";
 import { speechToBookings } from "../services/speech-bookings";
 import { toUserMessage } from "../errors";
@@ -55,6 +56,19 @@ async function book(
   );
 }
 
+async function bookingSuppliers() {
+  return db.supplier.findMany({ where: { active: true }, select: { id: true, name: true, aliases: true } });
+}
+
+/** Rechnungsnummern vorhandener Vorbestellungen (Schutz vor doppelt angelegten Vorbestellungen). */
+async function existingOrderRefs(): Promise<Set<string>> {
+  const pos = await db.purchaseOrder.findMany({
+    where: { supplierOrderNumber: { not: null }, status: { not: "CANCELLED" } },
+    select: { supplierOrderNumber: true },
+  });
+  return new Set(pos.map((p) => p.supplierOrderNumber!.trim().toUpperCase()));
+}
+
 async function bookingProducts() {
   const [products, stock] = await Promise.all([
     db.product.findMany({ select: { id: true, name: true, active: true }, orderBy: { name: "asc" } }),
@@ -69,7 +83,13 @@ export async function bookListAction(_prev: ActionState, formData: FormData): Pr
     const user = await requireRole("STAFF");
     const text = str(formData, "text");
     if (!text) throw new AppError("Bitte zuerst die Buchungsliste einfügen.");
-    const rows: ParsedBooking[] = resolveBookings(text, await bookingProducts(), await bookedRefs());
+    const [products, booked, suppliers, orderRefs] = await Promise.all([
+      bookingProducts(),
+      bookedRefs(),
+      bookingSuppliers(),
+      existingOrderRefs(),
+    ]);
+    const rows: ParsedBooking[] = resolveBookings(text, products, booked, suppliers, orderRefs);
     if (rows.length === 0) throw new AppError("Keine Buchungszeile erkannt.");
     const bad = rows.filter((r) => r.error);
     if (bad.length > 0) {
@@ -80,9 +100,58 @@ export async function bookListAction(_prev: ActionState, formData: FormData): Pr
     }
     await db.$transaction(
       async (tx) => {
+        // Ware unterwegs → je Großhändler + Rechnung eine Vorbestellung
+        const orders = new Map<string, { supplierId: string; ref: string | null; note: string; lines: ParsedBooking[] }>();
         for (const row of rows) {
           const productId = row.productId ?? (await findOrCreateProduct(tx, { name: row.name })).id;
+          if (row.incoming && row.supplierId) {
+            const ref = refTokens(row.note)[0] ?? null;
+            const key = `${row.supplierId}|${ref ?? ""}`;
+            const order = orders.get(key) ?? { supplierId: row.supplierId, ref, note: row.note, lines: [] };
+            order.lines.push({ ...row, productId });
+            orders.set(key, order);
+            continue;
+          }
           await book(tx, { productId, qty: row.qty, unitCostCents: row.unitCostCents, note: row.note, userId: user.id });
+        }
+        for (const order of orders.values()) {
+          const po = await tx.purchaseOrder.create({
+            data: {
+              orderNumber: await nextNumber("PO", tx),
+              supplierId: order.supplierId,
+              supplierOrderNumber: order.ref,
+              status: "ORDERED",
+              orderedAt: new Date(),
+              paidAt: new Date(),
+            },
+          });
+          let position = 0;
+          for (const l of order.lines) {
+            const product = await tx.product.findUniqueOrThrow({ where: { id: l.productId! } });
+            await tx.purchaseOrderLine.create({
+              data: {
+                purchaseOrderId: po.id,
+                productId: product.id,
+                position: ++position,
+                enteredQty: l.qty,
+                enteredUnitId: product.baseUnitId,
+                unitFactor: 1,
+                qtyOrdered: l.qty,
+                unitPriceCents: l.unitCostCents!,
+                lineTotalCents: l.qty * l.unitCostCents!,
+              },
+            });
+          }
+          await writeAudit(
+            {
+              userId: user.id,
+              entityType: "PURCHASE_ORDER",
+              entityId: po.id,
+              action: "CREATE",
+              comment: `Vorbestellung ${order.ref ?? po.orderNumber} aus Buchungsliste (${order.note})`,
+            },
+            tx
+          );
         }
       },
       { timeout: 60_000 }

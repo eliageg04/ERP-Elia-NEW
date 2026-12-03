@@ -6,7 +6,7 @@ import { useFormStatus } from "react-dom";
 import { cn } from "@/lib/format";
 import { buttonClass } from "@/components/ui";
 import { MoneyInput } from "@/components/form";
-import { resolveBookings, type BookingProduct } from "@/lib/booking-list";
+import { resolveBookings, type BookingProduct, type BookingSupplier } from "@/lib/booking-list";
 import { bookListAction, quickBookAction, speechToBookingsAction } from "@/server/actions/stock";
 import { useDiktat } from "@/components/use-diktat";
 
@@ -111,22 +111,42 @@ function SpeechBox({ aiEnabled, onLines }: { aiEnabled: boolean; onLines: (text:
 export function BookingListPanel({
   products,
   booked,
+  suppliers = [],
+  orderRefs = [],
   aiEnabled = false,
   open: initiallyOpen = false,
 }: {
   products: BookingProduct[];
   booked: string[];
+  suppliers?: BookingSupplier[];
+  orderRefs?: string[];
   aiEnabled?: boolean;
   open?: boolean;
 }) {
   const bookedSet = useMemo(() => new Set(booked), [booked]);
+  const orderRefSet = useMemo(() => new Set(orderRefs), [orderRefs]);
   const [open, setOpen] = useState(initiallyOpen);
   const [text, setText] = useState("");
   const [done, setDone] = useState<number | null>(null);
   const [state, action] = useActionState(bookListAction, null);
   const lastState = useRef(state);
-  const rows = useMemo(() => resolveBookings(text, products, bookedSet), [text, products, bookedSet]);
+  const rows = useMemo(
+    () => resolveBookings(text, products, bookedSet, suppliers, orderRefSet),
+    [text, products, bookedSet, suppliers, orderRefSet]
+  );
   const errors = rows.filter((r) => r.error).length;
+  // Zeilen, die schon im ERP stehen (gleicher Beleg beim selben Produkt / Vorbestellung gibt es schon)
+  const duplicates = rows.filter((r) => r.error && /^(Schon gebucht|Vorbestellung .* gibt es schon)/.test(r.error));
+  function dropDuplicates() {
+    const drop = new Set(duplicates.map((r) => r.line - 1));
+    setText((t) =>
+      t
+        .replace(/\r/g, "")
+        .split("\n")
+        .filter((_, i) => !drop.has(i))
+        .join("\n")
+    );
+  }
 
   useEffect(() => {
     if (state !== lastState.current) {
@@ -164,7 +184,8 @@ export function BookingListPanel({
         />
         <p className="text-sm text-ink-secondary">
           Eine Zeile pro Buchung: <span className="font-mono text-xs">Produkt; Menge; EK netto; Notiz</span>. Minus =
-          Verkauf, Plus = Zugang. Die Liste aus dem Chat kannst du direkt hineinkopieren.
+          Verkauf, Plus = Zugang, „kommt“ in der Notiz = noch unterwegs (wird Vorbestellung). Die Liste aus dem Chat
+          kannst du direkt hineinkopieren.
         </p>
         <textarea
           name="text"
@@ -203,6 +224,11 @@ export function BookingListPanel({
                     <td className="px-3 py-2">
                       <span className="font-medium">{r.productName ?? r.name}</span>
                       {r.isNew && <span className="ml-2 rounded bg-accent-soft px-1.5 py-0.5 text-[11px] text-accent">neues Produkt</span>}
+                      {r.incoming && (
+                        <span className="ml-2 rounded bg-info-soft px-1.5 py-0.5 text-[11px] text-info">
+                          kommt noch{r.supplierName ? ` · ${r.supplierName}` : ""}
+                        </span>
+                      )}
                       {r.productName && r.productName !== r.name && (
                         <span className="block text-xs text-ink-tertiary">eingegeben: {r.name}</span>
                       )}
@@ -231,6 +257,11 @@ export function BookingListPanel({
             <span className="text-sm text-danger">
               {errors} {errors === 1 ? "Zeile ist" : "Zeilen sind"} noch nicht in Ordnung (rot markiert).
             </span>
+          )}
+          {duplicates.length > 0 && (
+            <button type="button" onClick={dropDuplicates} className={buttonClass("secondary", "md")}>
+              {duplicates.length === 1 ? "Schon gebuchte Zeile weglassen" : `${duplicates.length} schon gebuchte Zeilen weglassen`}
+            </button>
           )}
         </div>
       </form>

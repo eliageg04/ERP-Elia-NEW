@@ -76,11 +76,17 @@ export default async function InventoryPage({
       orderBy: { orderedAt: "desc" },
     }),
   ]);
-  const [statsMap, booked, aiKey] = await Promise.all([
+  const [statsMap, booked, aiKey, bookingSuppliers, poRefs] = await Promise.all([
     getPoLineStatsBulk(openPos.map((po) => po.id)),
     bookedRefs(),
     getAiApiKey(),
+    db.supplier.findMany({ where: { active: true }, select: { id: true, name: true, aliases: true } }),
+    db.purchaseOrder.findMany({
+      where: { supplierOrderNumber: { not: null }, status: { not: "CANCELLED" } },
+      select: { supplierOrderNumber: true },
+    }),
   ]);
+  const orderRefs = poRefs.map((p) => p.supplierOrderNumber!.trim().toUpperCase());
 
   // Ø Landed Cost + Bestandswert je Produkt aus den offenen Chargen (JS-Aggregation)
   const lotAgg = new Map<string, { qty: number; valueCents: number }>();
@@ -191,6 +197,8 @@ export default async function InventoryPage({
         <BookingListPanel
           products={bookingProducts}
           booked={[...booked]}
+          suppliers={bookingSuppliers}
+          orderRefs={orderRefs}
           aiEnabled={Boolean(aiKey)}
           open={params.buchen === "1"}
         />

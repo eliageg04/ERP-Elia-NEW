@@ -19,14 +19,14 @@ const Schema = z.object({
         produkt: z
           .string()
           .describe("Produktname exakt aus der Produktliste; nur wenn wirklich nichts passt, ein neuer kurzer Name"),
-        menge: z.number().int().describe("Stückzahl: negativ = geht raus (Verkauf/Abgang), positiv = kommt direkt ins Lager"),
+        menge: z.number().int().describe("Stückzahl: negativ = geht raus (Verkauf/Abgang), positiv = Zugang oder Ware unterwegs"),
         ekNetto: z
           .number()
           .nullable()
           .describe("Einkaufspreis netto je Stück in EUR – nur bei Zugängen und nur, wenn er genannt wurde"),
         notiz: z
           .string()
-          .describe("Kurz, z. B. „Verkauf RE1001 Kunde A“ oder „Einkauf Lieferant B R-77“; Rechnungsnummern übernehmen, wenn genannt"),
+          .describe("Kurz, z. B. „Verkauf RE1001 Kunde A“ oder „Einkauf Lieferant B R-77“ oder „kommt · Lieferant B R-78“; Rechnungsnummern übernehmen, wenn genannt"),
       })
     )
     .describe("Lagerbuchungen"),
@@ -62,6 +62,7 @@ export async function speechToBookings(ansage: string): Promise<{ text: string; 
     "Du führst das Lager von Elias Sammelkarten-Großhandel. Wandle seine gesprochene Ansage in Lagerbuchungen um.\n" +
     "Regeln:\n" +
     "- Verkauf, „raus“, „geht an“, „verschickt“ → negative Menge. Einkauf direkt ins Lager → positive Menge mit EK netto je Stück, wenn genannt.\n" +
+    "- Neu gekauft, aber noch unterwegs („kommt“, „unterwegs“, „on the way“) → positive Menge mit EK, Notiz beginnt mit „kommt · <Großhändler> <Rechnungsnummer>“. Das wird eine Vorbestellung, kein Bestand.\n" +
     "- Ware aus einer offenen Vorbestellung, die ankommt, ist KEINE Buchung: trage sie unter vorbestellungenAngekommen ein.\n" +
     "- Produktnamen immer exakt aus der Produktliste übernehmen (Case und Box unterscheiden). Wenn nichts passt: neuer Name und Rückfrage.\n" +
     "- Preise netto in Euro. Nichts erfinden – fehlt etwas Wichtiges, eine kurze Rückfrage.\n" +

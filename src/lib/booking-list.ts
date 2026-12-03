@@ -3,12 +3,15 @@
 //   Flagship Football 2026 Case; -4; ; Verkauf RE1001
 //   Museum Baseball Box; +4; 474,79; Einkauf Lieferant X
 // werden in Lagerbuchungen übersetzt. Minus = Abgang (Verkauf),
-// Plus = Zugang (mit EK netto). Trennzeichen: Semikolon, Tab
-// (aus Tabellen kopiert) oder senkrechter Strich.
+// Plus = Zugang (mit EK netto). Steht in der Notiz „kommt“ (oder
+// „unterwegs“/„Vorbestellung“), wird statt eines Zugangs eine
+// Vorbestellung beim genannten Großhändler angelegt.
+// Trennzeichen: Semikolon, Tab (aus Tabellen kopiert) oder senkrechter Strich.
 // Wird im Browser (Vorschau) und auf dem Server (Buchen) genutzt.
 // ============================================================
 
 export type BookingProduct = { id: string; name: string; onHand: number };
+export type BookingSupplier = { id: string; name: string; aliases: string | null };
 
 export type ParsedBooking = {
   line: number;
@@ -20,6 +23,10 @@ export type ParsedBooking = {
   productId: string | null;
   productName: string | null;
   isNew: boolean;
+  /** Ware ist bestellt, aber noch unterwegs → Vorbestellung statt Zugang */
+  incoming: boolean;
+  supplierId: string | null;
+  supplierName: string | null;
   error: string | null;
 };
 
@@ -72,7 +79,7 @@ function splitFields(line: string): string[] {
 
 /** Text der Buchungsliste in Zeilen zerlegen (ohne Produktzuordnung). */
 export function parseBookingText(text: string) {
-  const out: Array<Omit<ParsedBooking, "productId" | "productName" | "isNew">> = [];
+  const out: Array<Omit<ParsedBooking, "productId" | "productName" | "isNew" | "incoming" | "supplierId" | "supplierName">> = [];
   const lines = text.replace(/\r/g, "").split("\n");
   lines.forEach((rawLine, index) => {
     const raw = rawLine.trim();
@@ -157,17 +164,69 @@ export function refTokens(note: string | null | undefined): string[] {
     .map((t) => t.toUpperCase());
 }
 
+const INCOMING_RE = /\b(kommt|unterwegs|vorbestell\w*|on the way)\b/i;
+
+// Allgemeine Wörter in Firmennamen, die nichts über den Lieferanten verraten
+const STOP = new Set([
+  "gmbh", "ltd", "limited", "sas", "srl", "sp", "zoo", "the", "and", "und", "card", "cards", "world", "trading",
+  "collectibles", "collectible", "sports", "inc", "llc", "ug", "haftungsbeschrankt", "b2b", "ab", "de", "eu", "shop",
+  "store", "by", "co", "einkauf", "kommt", "noch", "unterwegs", "vorbestellung", "rechnung", "von", "bei",
+]);
+function words(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/ä/g, "a")
+    .replace(/ö/g, "o")
+    .replace(/ü/g, "u")
+    .replace(/ß/g, "s")
+    .replace(/'s\b/g, "s")
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3 && !STOP.has(w) && !/^\d+$/.test(w));
+}
+
+/** Großhändler aus der Notiz erkennen (Name oder „auch gebucht als“), nur wenn eindeutig. */
+export function matchSupplier<S extends BookingSupplier>(note: string, suppliers: S[]): S | null {
+  const noteWords = new Set(words(note));
+  if (noteWords.size === 0) return null;
+  let best: S | null = null;
+  let bestScore = 0;
+  let tie = false;
+  for (const s of suppliers) {
+    const supplierWords = new Set(words(`${s.name} ${s.aliases ?? ""}`));
+    let score = 0;
+    for (const w of noteWords) if (supplierWords.has(w)) score++;
+    if (score > bestScore) {
+      best = s;
+      bestScore = score;
+      tie = false;
+    } else if (score > 0 && score === bestScore) tie = true;
+  }
+  return bestScore > 0 && !tie ? best : null;
+}
+
 /** Zeilen den Produkten zuordnen und prüfen (Bestand reicht? EK vorhanden? schon gebucht?). */
 export function resolveBookings(
   text: string,
   products: BookingProduct[],
-  booked: Set<string> = new Set() // „produktId|BELEGNUMMER“ bereits gebuchter Bewegungen
+  booked: Set<string> = new Set(), // „produktId|BELEGNUMMER“ bereits gebuchter Bewegungen
+  suppliers: BookingSupplier[] = [],
+  existingOrderRefs: Set<string> = new Set() // Rechnungsnummern vorhandener Vorbestellungen (groß geschrieben)
 ): ParsedBooking[] {
   const running = new Map(products.map((p) => [p.id, p.onHand]));
   return parseBookingText(text).map((row) => {
     const product = matchProduct(row.name, products);
     let error = row.error;
     let isNew = false;
+    const incoming = row.qty > 0 && INCOMING_RE.test(`${row.raw}`);
+    const supplier = incoming ? matchSupplier(row.note, suppliers) : null;
+    if (!error && incoming) {
+      if (!supplier) error = "Großhändler in der Notiz nennen (wie unter Großhändler), z. B. „kommt · Kossmann RE0932“.";
+      else if (row.unitCostCents === null) error = "Bitte den EK netto je Stück angeben.";
+      else {
+        const ref = refTokens(row.note)[0];
+        if (ref && existingOrderRefs.has(ref)) error = `Vorbestellung ${ref} gibt es schon – Zeile löschen, wenn sie doppelt ist.`;
+      }
+    }
     if (!error && product) {
       const dup = refTokens(row.note).find((t) => booked.has(`${product.id}|${t}`));
       if (dup) error = `Schon gebucht (${dup}) – Zeile löschen, wenn sie doppelt ist.`;
@@ -184,10 +243,19 @@ export function resolveBookings(
       if (!product) {
         isNew = true;
         if (row.unitCostCents === null) error = "Neues Produkt – bitte EK netto je Stück angeben.";
-      } else {
+      } else if (!incoming) {
         running.set(product.id, (running.get(product.id) ?? 0) + row.qty);
       }
     }
-    return { ...row, productId: product?.id ?? null, productName: product?.name ?? null, isNew, error };
+    return {
+      ...row,
+      productId: product?.id ?? null,
+      productName: product?.name ?? null,
+      isNew,
+      incoming,
+      supplierId: supplier?.id ?? null,
+      supplierName: supplier?.name ?? null,
+      error,
+    };
   });
 }
