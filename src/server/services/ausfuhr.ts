@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod/v4";
-import type { AusfuhrEntwurf, AusfuhrJob, AusfuhrVorschau, KontaktOption } from "@/lib/ausfuhr-types";
+import type { AusfuhrEntwurf, AusfuhrJob, AusfuhrVorschau, KontaktOption, LagerOption } from "@/lib/ausfuhr-types";
 import { AppError } from "../errors";
 import { auftragsformularPdf, handelsrechnungPdf, type DokDaten } from "./ausfuhr-pdf";
 import { datumDe, emlBauen, landName, MAIL_TEXT, plzOrt, usdZuEur } from "./ausfuhr-regeln";
@@ -17,6 +17,9 @@ import {
   type LexwareContact,
 } from "./lexware";
 import { understandTextWithClaude } from "./pdf-extract";
+import { db } from "../db";
+import { getStock, getStockMap, postOutbound } from "./inventory";
+import { guessProduct } from "@/lib/booking-list";
 
 // ============================================================
 // Ausfuhr-Automatik (Zoll24): diktierte Anweisung → Vorschau →
@@ -173,6 +176,7 @@ export async function versteheAnweisung(text: string): Promise<AusfuhrVorschau> 
   const produkte = lese<Produkte>(F_PRODUKTE, {});
   const zuordnung = lese<Record<string, string>>(F_ORDNER, {});
 
+  const lager = await lagerListe();
   const erkannt = await understandTextWithClaude(ErkennungSchema, anweisung(kontaktListe, ordner, produkte), text.trim());
   if (erkannt.sendungen.length === 0) throw new AppError("In der Ansage wurde keine Sendung erkannt.");
 
@@ -191,7 +195,11 @@ export async function versteheAnweisung(text: string): Promise<AusfuhrVorschau> 
       const kgJe = p.kgJeEinheit ?? bekannt?.kg ?? 0;
       if (!kgJe) hinweise.push(`Gewicht für „${p.name}“ fehlt – bitte eintragen.`);
       if (p.eurPreis === null && usdPreis === null) hinweise.push(`Preis für „${p.name}“ fehlt – bitte eintragen.`);
+      const ausLager = guessProduct(p.name, lager);
+      if (!ausLager) hinweise.push(`„${p.name}“ nicht eindeutig im Lager gefunden – Produkt wählen oder „nicht aus dem Lager“ lassen.`);
+      else if (ausLager.onHand < p.menge) hinweise.push(`Nur ${ausLager.onHand} × ${ausLager.name} im Lager, ${p.menge} angesagt.`);
       return {
+        productId: ausLager?.id ?? null,
         name: p.name.trim(),
         menge: p.menge,
         einheit: p.einheit || bekannt?.einheit || "Case",
@@ -233,7 +241,64 @@ export async function versteheAnweisung(text: string): Promise<AusfuhrVorschau> 
       hinweise,
     });
   }
-  return { entwuerfe, kontakte: kontaktListe, ordner, kurs: e.kurs };
+  return { entwuerfe, kontakte: kontaktListe, ordner, kurs: e.kurs, lager };
+}
+
+/** Produkte mit Bestand für die Auswahl „aus dem Lager“. */
+async function lagerListe(): Promise<LagerOption[]> {
+  const [products, stock] = await Promise.all([
+    db.product.findMany({ where: { active: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    getStockMap(),
+  ]);
+  return products
+    .map((p) => ({ id: p.id, name: p.name, onHand: stock.get(p.id)?.onHand ?? 0 }))
+    .filter((p) => p.onHand > 0);
+}
+
+/** Vor dem Anlegen in Lexware: reicht der Bestand für alle Positionen „aus dem Lager“? */
+async function pruefeLager(en: AusfuhrEntwurf) {
+  const jeProdukt = new Map<string, number>();
+  for (const p of en.positionen) {
+    if (!p.productId) continue;
+    if (!Number.isInteger(p.menge)) throw new AppError(`„${p.name}“: fürs Lager bitte eine ganze Menge.`);
+    jeProdukt.set(p.productId, (jeProdukt.get(p.productId) ?? 0) + p.menge);
+  }
+  for (const [productId, menge] of jeProdukt) {
+    const [stock, product] = await Promise.all([getStock(productId), db.product.findUnique({ where: { id: productId } })]);
+    if (!product) throw new AppError("Ein gewähltes Lager-Produkt gibt es nicht mehr – bitte neu wählen.");
+    if (stock.onHand < menge) {
+      throw new AppError(`Nur ${stock.onHand} × ${product.name} im Lager, ${menge} in der Ausfuhr. Menge prüfen oder „nicht aus dem Lager“ wählen.`);
+    }
+  }
+}
+
+/** Nach dem Anlegen: Positionen „aus dem Lager“ ausbuchen (teuerste zuerst), mit VK für die Marge. */
+async function lagerAusbuchen(en: AusfuhrEntwurf, nr: string, kunde: string, lexwareId: string, userId: string | null): Promise<string | null> {
+  const posten = en.positionen.filter((p) => p.productId);
+  if (posten.length === 0) return null;
+  try {
+    const namen: string[] = [];
+    await db.$transaction(async (tx) => {
+      for (const p of posten) {
+        const product = await tx.product.findUniqueOrThrow({ where: { id: p.productId! } });
+        await postOutbound(tx, {
+          productId: product.id,
+          qty: p.menge,
+          type: "ADJUSTMENT",
+          refType: "AUSFUHR",
+          refId: lexwareId,
+          note: `Verkauf ${nr} an ${kunde} (Ausfuhr)`,
+          userId,
+          unitPriceCents: Math.round(p.eurPreis * 100),
+        });
+        namen.push(`${p.menge} × ${product.name}`);
+      }
+    });
+    return `Im Lager ausgebucht: ${namen.join(", ")}`;
+  } catch (err) {
+    const grund = err instanceof AppError ? err.message : "unerwarteter Fehler";
+    return `Lager NICHT ausgebucht (${grund}) – bitte unter Bestand buchen.`;
+  }
 }
 
 function pruefe(en: AusfuhrEntwurf) {
@@ -266,8 +331,9 @@ function agvZiel(root: string, ordner: string, datum: string, rechnungsNr: strin
 const laufend = new Set<string>();
 
 /** Rechnung in Lexware abschließen, Dokumente erzeugen und ablegen. Verschickt noch nichts. */
-export async function erstelleAusfuhr(en: AusfuhrEntwurf): Promise<AusfuhrJob> {
+export async function erstelleAusfuhr(en: AusfuhrEntwurf, userId: string | null = null): Promise<AusfuhrJob> {
   pruefe(en);
+  await pruefeLager(en);
   if (!ausfuhrVerfuegbar()) throw new AppError(`Die Ausfuhr-Automatik läuft nur auf dem Mac mit dem Zoll24-Ordner (${VORLAGEN} fehlt).`);
   const cfg = await getLexwareConfig();
   if (!cfg) throw new AppError("Lexware ist nicht verbunden (Lexware-Abgleich → Schlüssel eintragen).");
@@ -283,7 +349,12 @@ export async function erstelleAusfuhr(en: AusfuhrEntwurf): Promise<AusfuhrJob> {
     });
     // Ab hier existiert die Rechnung in Lexware: Fehler dürfen nicht zu einem zweiten Anlegen verleiten.
     try {
-      return await dokumenteUndAblage(en, cfg, lexwareId, heute);
+      const job = await dokumenteUndAblage(en, cfg, lexwareId, heute);
+      const lager = await lagerAusbuchen(en, job.rechnungsNr, job.kunde, lexwareId, userId);
+      if (!lager) return job;
+      const mitLager = { ...job, lager };
+      speichereJob(mitLager);
+      return mitLager;
     } catch (err) {
       const grund = err instanceof AppError ? err.message : "unerwarteter Fehler";
       if (!(err instanceof AppError)) console.error("Ausfuhr-Dokumente:", err);
@@ -374,9 +445,13 @@ async function dokumenteUndAblage(
       dateien: dateien.map((d) => d.name),
       gesendetAm: null,
     };
-    schreibe(F_JOBS, [job, ...listeJobs().filter((j) => j.id !== job.id)].slice(0, 60));
+    speichereJob(job);
     return job;
   }
+}
+
+function speichereJob(job: AusfuhrJob) {
+  schreibe(F_JOBS, [job, ...listeJobs().filter((j) => j.id !== job.id)].slice(0, 60));
 }
 
 export function listeJobs(): AusfuhrJob[] {

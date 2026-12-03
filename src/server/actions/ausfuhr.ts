@@ -28,7 +28,7 @@ export async function ausfuhrVerstehenAction(text: string): Promise<Antwort<Ausf
 export async function ausfuhrErstellenAction(entwurf: AusfuhrEntwurf): Promise<Antwort<AusfuhrJob>> {
   return antwort(async () => {
     const user = await requireRole("STAFF");
-    const job = await erstelleAusfuhr(entwurf);
+    const job = await erstelleAusfuhr(entwurf, user.id);
     await writeAudit({
       userId: user.id,
       entityType: "EXPORT",
@@ -36,7 +36,7 @@ export async function ausfuhrErstellenAction(entwurf: AusfuhrEntwurf): Promise<A
       action: "CREATE",
       comment: `Ausfuhr ${job.rechnungsNr} an ${job.kunde} erstellt (${job.summeEur.toLocaleString("de-DE")} €)`,
     });
-    revalidatePath("/ausfuhr");
+    revalidatePath("/", "layout"); // Bestand hat sich ggf. geändert
     return job;
   });
 }

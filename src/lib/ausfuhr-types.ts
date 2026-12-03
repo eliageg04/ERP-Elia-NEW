@@ -10,7 +10,11 @@ export type AusfuhrPosition = {
   eurPreis: number;
   /** Netto-Gewicht je Einheit in kg */
   kgJeEinheit: number;
+  /** ERP-Produkt, aus dem Lager ausgebucht wird; null = nicht aus dem Lager (Durchläufer) */
+  productId?: string | null;
 };
+
+export type LagerOption = { id: string; name: string; onHand: number };
 
 export type AusfuhrEntwurf = {
   /** Lexware-Kontakt; null = nicht eindeutig erkannt */
@@ -34,6 +38,8 @@ export type AusfuhrVorschau = {
   kontakte: KontaktOption[];
   ordner: string[];
   kurs: number;
+  /** Produkte mit Bestand – Auswahl „aus dem Lager“ */
+  lager: LagerOption[];
 };
 
 export type AusfuhrJob = {
@@ -50,6 +56,8 @@ export type AusfuhrJob = {
   ablageHinweis: string | null;
   dateien: string[];
   gesendetAm: string | null;
+  /** Was im ERP-Lager ausgebucht wurde (oder warum nicht) */
+  lager?: string | null;
 };
 
 export type Antwort<T> = { ok: true; daten: T } | { ok: false; fehler: string };

@@ -1,9 +1,80 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Card, buttonClass } from "@/components/ui";
 import { ActionForm, ActionButton, Field, Input, Select, SubmitButton } from "@/components/form";
-import { archiveProductAction, mergeProductAction, renameProductAction, updateLotCostAction } from "@/server/actions/products";
+import {
+  archiveProductAction,
+  mergeProductAction,
+  openCaseAction,
+  renameProductAction,
+  updateLotCostAction,
+} from "@/server/actions/products";
+
+/** „Case öffnen“: Cases werden zu losen Boxen (EK anteilig). */
+export function OpenCase({
+  productId,
+  productName,
+  onHand,
+  defaultPerCase,
+}: {
+  productId: string;
+  productName: string;
+  onHand: number;
+  defaultPerCase: number | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [state, action, pending] = useActionState(openCaseAction, null);
+  const last = useRef(state);
+  useEffect(() => {
+    if (state !== last.current) {
+      last.current = state;
+      if (state?.ok) setOpen(false);
+    }
+  }, [state]);
+  const boxName = productName.replace(/\bcase\b(?!.*\bcase\b)/i, "Box");
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className={buttonClass("secondary", "sm")}>
+        Case öffnen
+      </button>
+      {open &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 pt-[15vh] backdrop-blur-sm"
+            onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}
+          >
+            <div role="dialog" aria-label="Case öffnen" className="w-full max-w-sm rounded-xl border border-border-strong bg-surface p-4 shadow-2xl">
+              <form action={action} className="flex flex-col gap-2">
+                <input type="hidden" name="productId" value={productId} />
+                <p className="text-sm font-medium leading-snug">{productName} öffnen</p>
+                <p className="text-xs text-ink-tertiary">
+                  Die Boxen kommen als „{boxName}“ ins Lager, der EK wird anteilig verteilt. Zählt nicht als Verkauf.
+                </p>
+                <Field label={`Wie viele Cases? (im Lager: ${onHand})`}>
+                  <Input name="cases" type="number" min={1} max={Math.max(1, onHand)} defaultValue={1} required />
+                </Field>
+                <Field label="Boxen pro Case">
+                  <Input name="perCase" type="number" min={2} max={200} defaultValue={defaultPerCase ?? ""} required autoFocus />
+                </Field>
+                {state?.error && <p className="text-xs text-danger">{state.error}</p>}
+                <div className="mt-1 flex items-center gap-3">
+                  <button type="submit" disabled={pending} className={buttonClass("primary", "md")}>
+                    {pending ? "Wird gebucht…" : "Öffnen"}
+                  </button>
+                  <button type="button" onClick={() => setOpen(false)} className="text-sm text-ink-tertiary hover:text-ink">
+                    Abbrechen
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
 import { formatEur } from "@/lib/money";
 
 /** EK einer Charge anzeigen; mit „ändern“ direkt korrigieren. */

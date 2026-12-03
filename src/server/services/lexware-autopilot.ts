@@ -139,7 +139,7 @@ export async function maybeAutoSync() {
 async function doSync(userId: string | null): Promise<SyncResult> {
   const cfg = await getLexwareConfig();
   if (!cfg) {
-    throw new AppError("Lexware ist nicht verbunden. Bitte unter Einstellungen → Integrationen den API-Schlüssel hinterlegen.");
+    throw new AppError("Lexware ist nicht verbunden. Bitte unter Lexware-Abgleich den Schlüssel eintragen.");
   }
   const sinceSetting = await getSetting<string>(SETTING_SINCE);
   const since = sinceSetting ?? today();
@@ -585,7 +585,7 @@ async function bookedByHand(number: string | null): Promise<boolean> {
   const nr = number?.trim();
   if (!nr || nr.length < 3) return false;
   const candidates = await db.inventoryTransaction.findMany({
-    where: { refType: { in: ["BUCHUNG", "MANUAL"] }, note: { contains: nr } },
+    where: { refType: { in: ["BUCHUNG", "MANUAL", "AUSFUHR"] }, note: { contains: nr } },
     select: { note: true },
     take: 20,
   });

@@ -44,7 +44,7 @@ export function PoUploadForm({
           <p className="text-xs text-ink-tertiary sm:col-span-2 lg:col-span-3">
             {aiEnabled
               ? "Die KI liest Ordernummer, Rechnungsdatum und alle Positionen aus (ca. 15–30 Sekunden). Unbekannte Produkte werden automatisch angelegt, doppelte Ordernummern werden abgefangen."
-              : "Hinweis: Für die PDF-Erkennung wird ein KI-Schlüssel benötigt (Einstellungen → Integrationen)."}
+              : "Hinweis: Für die PDF-Erkennung wird ein KI-Schlüssel benötigt (Lexware-Abgleich → KI-Schlüssel)."}
           </p>
         </ActionForm>
       </div>

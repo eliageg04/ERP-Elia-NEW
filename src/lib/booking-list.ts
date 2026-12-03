@@ -259,3 +259,34 @@ export function resolveBookings(
     };
   });
 }
+
+/**
+ * Produkt zu einer freien Bezeichnung raten (z. B. Rechnungs- oder Zolltext):
+ * Wörter des Produktnamens müssen weitgehend vorkommen, Case/Box muss passen,
+ * und der beste Treffer muss eindeutig sein.
+ */
+export function guessProduct<P extends { name: string }>(text: string, products: P[]): P | null {
+  const exact = matchProduct(text, products);
+  if (exact) return exact;
+  const textWords = new Set(words(text));
+  const isBox = textWords.has("box") || textWords.has("boxen") || textWords.has("boxes");
+  const isCase = textWords.has("case") || textWords.has("cases");
+  let best: P | null = null;
+  let bestScore = 0;
+  let tie = false;
+  for (const p of products) {
+    const pw = words(p.name);
+    if (pw.length === 0) continue;
+    if (isBox && !isCase && pw.includes("case")) continue;
+    if (isCase && !isBox && pw.includes("box")) continue;
+    const shared = pw.filter((w) => textWords.has(w)).length;
+    const score = shared / pw.length + shared / 100; // bei Gleichstand gewinnt mehr Übereinstimmung
+    if (shared / pw.length < 0.75) continue;
+    if (score > bestScore + 1e-9) {
+      best = p;
+      bestScore = score;
+      tie = false;
+    } else if (Math.abs(score - bestScore) < 1e-9) tie = true;
+  }
+  return best && !tie ? best : null;
+}

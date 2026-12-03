@@ -67,7 +67,7 @@ export async function readDocumentWithClaude<S extends z.ZodType>(
   if (!apiKey) {
     throw new AppError(
       "Für die Belegerkennung wird ein Anthropic-API-Schlüssel benötigt. " +
-        "Bitte unter Einstellungen → Integrationen → KI-Rechnungserkennung hinterlegen (console.anthropic.com)."
+        "Bitte unter Lexware-Abgleich → KI-Schlüssel eintragen (von console.anthropic.com)."
     );
   }
   const client = new Anthropic({ apiKey, timeout: 55_000, maxRetries: 1 });
@@ -135,7 +135,7 @@ export async function understandTextWithClaude<S extends z.ZodType>(
   if (!apiKey) {
     throw new AppError(
       "Für die Spracheingabe wird ein Anthropic-API-Schlüssel benötigt. " +
-        "Bitte unter Einstellungen → Integrationen → KI-Rechnungserkennung hinterlegen (console.anthropic.com)."
+        "Bitte unter Lexware-Abgleich → KI-Schlüssel eintragen (von console.anthropic.com)."
     );
   }
   const client = new Anthropic({ apiKey, timeout: 55_000, maxRetries: 1 });

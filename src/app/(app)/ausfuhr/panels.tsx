@@ -166,7 +166,25 @@ function Sendung({
                 />
               </Field>
             </div>
-            <div className="mt-2 text-right text-sm text-ink-secondary">{euro(p.menge * p.eurPreis)}</div>
+            <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
+              <Field label="Aus dem Lager" className="min-w-[260px] flex-1">
+                <Select value={p.productId ?? ""} onChange={(e) => setPos(i, { productId: e.target.value || null })}>
+                  <option value="">– nicht aus dem Lager (Durchläufer) –</option>
+                  {vorschau.lager.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name} (im Lager: {l.onHand})
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <div className="pb-2 text-right text-sm text-ink-secondary">{euro(p.menge * p.eurPreis)}</div>
+            </div>
+            {(() => {
+              const l = vorschau.lager.find((x) => x.id === p.productId);
+              return l && l.onHand < p.menge ? (
+                <p className="mt-1 text-xs text-danger">Nur {l.onHand} im Lager – Menge prüfen oder „nicht aus dem Lager“ wählen.</p>
+              ) : null;
+            })()}
           </div>
         ))}
       </div>
@@ -263,6 +281,9 @@ function Erstellt({ job: start, startProtokoll = [] }: { job: AusfuhrJob; startP
         {euro(job.summeEur)} · abgelegt in <span className="break-all text-ink">{job.ablage}</span>
       </div>
       {job.ablageHinweis && <div className="mt-2 text-sm text-warn">{job.ablageHinweis}</div>}
+      {job.lager && (
+        <div className={cn("mt-2 text-sm", job.lager.startsWith("Lager NICHT") ? "text-danger" : "text-ok")}>{job.lager}</div>
+      )}
       <div className="mt-1 text-xs text-ink-tertiary">{job.dateien.join(" · ")}</div>
       {job.status === "ERSTELLT" ? (
         <div className="mt-3">

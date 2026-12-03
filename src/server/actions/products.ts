@@ -346,3 +346,62 @@ export async function updateLotCostAction(_prev: ActionState, formData: FormData
     });
   });
 }
+
+/** Name des Box-Produkts zu einem Case-Produkt („NFL Midnight 2026 Case“ → „NFL Midnight 2026 Box“). */
+function boxName(caseName: string): string | null {
+  if (!/\bcase\b/i.test(caseName)) return null;
+  return caseName.replace(/\bcase\b(?!.*\bcase\b)/i, "Box");
+}
+
+/**
+ * Case öffnen: N Cases gehen aus dem Bestand (teuerste zuerst), dafür kommen
+ * N × Boxen-pro-Case lose Boxen ins Lager – EK je Box = EK des Cases / Boxen.
+ * Zählt nicht als Verkauf. Boxen pro Case werden je Produkt gemerkt.
+ */
+export async function openCaseAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireRole("STAFF");
+    const productId = str(formData, "productId");
+    const cases = Math.round(num(formData, "cases"));
+    const perCase = Math.round(num(formData, "perCase"));
+    if (cases < 1) throw new AppError("Bitte angeben, wie viele Cases geöffnet werden.");
+    if (perCase < 2 || perCase > 200) throw new AppError("Bitte angeben, wie viele Boxen in einem Case sind.");
+    const product = await db.product.findUniqueOrThrow({ where: { id: productId } });
+    const target = boxName(product.name);
+    if (!target) throw new AppError("Nur Case-Produkte lassen sich öffnen.");
+    await db.$transaction(async (tx) => {
+      const { cogsEurCents } = await postOutbound(tx, {
+        productId,
+        qty: cases,
+        type: "CORRECTION",
+        refType: "CASE_OEFFNEN",
+        note: `Case geöffnet: ${cases} × → ${cases * perCase} × ${target}`,
+        userId: user.id,
+      });
+      const box = await findOrCreateProduct(tx, { name: target });
+      const unitCost = Math.round(cogsEurCents / (cases * perCase));
+      await postInbound(tx, {
+        productId: box.id,
+        qty: cases * perCase,
+        type: "CORRECTION",
+        unitCostEurCents: unitCost,
+        landedUnitCostEurCents: unitCost,
+        refType: "CASE_OEFFNEN",
+        note: `Aus ${cases} × ${product.name} geöffnet (${perCase} Boxen je Case)`,
+        userId: user.id,
+      });
+      const key = `boxenProCase:${productId}`;
+      await tx.setting.upsert({ where: { key }, create: { key, value: String(perCase) }, update: { value: String(perCase) } });
+      await writeAudit(
+        {
+          userId: user.id,
+          entityType: "PRODUCT",
+          entityId: productId,
+          action: "CORRECTION",
+          comment: `${cases} × ${product.name} geöffnet → ${cases * perCase} × ${target}`,
+        },
+        tx
+      );
+    });
+  });
+}

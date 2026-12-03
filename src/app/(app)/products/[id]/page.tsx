@@ -8,7 +8,7 @@ import { NotesPanel } from "@/components/notes";
 import { formatEur, toEurCents } from "@/lib/money";
 import { formatDate, formatNumber } from "@/lib/format";
 import { QuickBook } from "../../inventory/booking";
-import { LotCost, ProductSettings } from "./panels";
+import { LotCost, OpenCase, ProductSettings } from "./panels";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
   const product = await db.product.findUnique({ where: { id } });
   if (!product) notFound();
 
-  const [stock, lots, transactions, openLines, allProducts] = await Promise.all([
+  const [stock, lots, transactions, openLines, allProducts, perCaseSetting] = await Promise.all([
     getStock(id),
     db.purchaseLot.findMany({
       where: { productId: id, qtyRemaining: { gt: 0 } },
@@ -40,7 +40,9 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
       include: { purchaseOrder: { include: { supplier: true } } },
     }),
     db.product.findMany({ where: { active: true, id: { not: id } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    db.setting.findUnique({ where: { key: `boxenProCase:${id}` } }),
   ]);
+  const isCase = /\bcase\b/i.test(product.name);
 
   // Was noch kommt (offene Menge je Vorbestellungs-Position)
   const statsMap = await getPoLineStatsBulk([...new Set(openLines.map((l) => l.purchaseOrderId))]);
@@ -70,6 +72,14 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
               <QuickBook productId={id} productName={product.name} onHand={stock.onHand} label="− Verkauf buchen" />
             )}
             <QuickBook productId={id} productName={product.name} onHand={stock.onHand} direction="in" label="+ Zugang buchen" />
+            {isCase && stock.onHand > 0 && (
+              <OpenCase
+                productId={id}
+                productName={product.name}
+                onHand={stock.onHand}
+                defaultPerCase={perCaseSetting ? Number(perCaseSetting.value) || null : null}
+              />
+            )}
           </>
         }
       />

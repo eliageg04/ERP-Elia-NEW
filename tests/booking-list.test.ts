@@ -122,3 +122,20 @@ describe("Ware unterwegs („kommt“)", () => {
     expect(rows[0].error).toMatch(/gibt es schon/);
   });
 });
+
+describe("Produkt aus freiem Text raten", () => {
+  it("findet das passende Produkt, Case und Box getrennt, nur eindeutig", async () => {
+    const { guessProduct } = await import("@/lib/booking-list");
+    const list = [
+      { id: "a", name: "NFL Chrome Hobby Case" },
+      { id: "b", name: "NFL Chrome Jumbo Case" },
+      { id: "c", name: "NFL Midnight 2026 Case" },
+      { id: "d", name: "NFL Midnight 2026 Box" },
+    ];
+    expect(guessProduct("Topps Chrome Football NFL Hobby Case 2025", list)?.id).toBe("a");
+    expect(guessProduct("Topps Midnight NFL Hobby Box", list)?.id).toBe("d");
+    expect(guessProduct("Topps Midnight NFL Case", list)?.id).toBe("c");
+    expect(guessProduct("NFL Chrome Case", list)).toBeNull(); // Hobby oder Jumbo?
+    expect(guessProduct("Pokemon Booster", list)).toBeNull();
+  });
+});
