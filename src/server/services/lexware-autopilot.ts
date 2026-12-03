@@ -488,6 +488,7 @@ export async function processOpenSales(userId: string | null): Promise<number> {
           refId: doc.lexwareId,
           note: `Verkauf ${doc.number ?? ""} an ${doc.contactName ?? "Kunde"} (Lexware)`.trim(),
           userId,
+          unitPriceCents: line.unitNetCents != null ? line.unitNetCents * perCase : null,
         });
         await tx.lexwareLine.update({
           where: { id: line.id },
@@ -695,6 +696,7 @@ export async function resolveDoc(docId: string, answers: LineAnswer[], userId: s
             refId: doc.lexwareId,
             note: `Verkauf ${doc.number ?? ""} an ${doc.contactName ?? "Kunde"} (Lexware)`.trim(),
             userId,
+            unitPriceCents: a.caseNetCents ?? null,
           });
           result = `${a.caseQty} aus dem Lager ausgebucht`;
         } else if (a.decision === "STOCK") {

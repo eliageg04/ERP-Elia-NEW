@@ -1,147 +1,99 @@
 import Link from "next/link";
 import { db } from "@/server/db";
-import { getProductOverview } from "@/server/services/stats";
-import { PageHeader, Table, THead, Th, Td, Tr, LinkButton, EmptyState, Badge } from "@/components/ui";
+import { getProductListStats } from "@/server/services/product-list";
+import { PageHeader, Table, THead, Th, Td, Tr, EmptyState } from "@/components/ui";
+import { TableSearch } from "@/components/table-search";
 import { formatEur } from "@/lib/money";
 import { formatNumber } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Produkte" };
 
-export default async function ProductsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ q?: string; type?: string; archived?: string }>;
-}) {
+export default async function ProductsPage({ searchParams }: { searchParams: Promise<{ archived?: string }> }) {
   const params = await searchParams;
-  const q = params.q?.trim() ?? "";
   const showArchived = params.archived === "1";
 
-  const products = await db.product.findMany({
-    where: {
-      active: showArchived ? undefined : true,
-      ...(q
-        ? {
-            OR: [
-              { name: { contains: q } },
-              { sku: { contains: q } },
-              { ean: { contains: q } },
-              { setName: { contains: q } },
-            ],
-          }
-        : {}),
-      ...(params.type ? { productType: params.type } : {}),
-    },
-    include: { baseUnit: true },
-    orderBy: { name: "asc" },
-    take: 300,
-  });
-
-  const types = await db.product.findMany({
-    where: { productType: { not: null } },
-    select: { productType: true },
-    distinct: ["productType"],
-  });
-
-  const { stockMap, inTransitMap, priceMap, salesMap } = await getProductOverview(
-    products.map((p) => p.id)
-  );
+  const [products, stats] = await Promise.all([
+    db.product.findMany({
+      where: showArchived ? undefined : { active: true },
+      select: { id: true, name: true, active: true },
+      orderBy: { name: "asc" },
+    }),
+    getProductListStats(),
+  ]);
 
   return (
     <div>
-      <PageHeader
-        title="Produkte"
-        subtitle={`${products.length} Produkte`}
-        actions={<LinkButton href="/products/new" variant="primary">Neues Produkt</LinkButton>}
-      />
+      <PageHeader title="Produkte" subtitle={`${products.length} Produkte`} />
 
-      {/* Filter */}
-      <form method="get" className="mb-4 flex flex-wrap items-center gap-2">
-        <input
-          type="search"
-          name="q"
-          defaultValue={q}
-          placeholder="Name, SKU, EAN, Set…"
-          className="w-64 rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-sm placeholder:text-ink-tertiary focus:border-accent focus:outline-none"
-        />
-        <select
-          name="type"
-          defaultValue={params.type ?? ""}
-          className="rounded-md border border-border-strong bg-surface px-2 py-1.5 text-sm"
-        >
-          <option value="">Alle Produktarten</option>
-          {types.map((t) => (
-            <option key={t.productType} value={t.productType!}>
-              {t.productType}
-            </option>
-          ))}
-        </select>
-        <label className="flex items-center gap-1.5 text-sm text-ink-secondary">
-          <input type="checkbox" name="archived" value="1" defaultChecked={showArchived} />
-          Archivierte zeigen
-        </label>
-        <button type="submit" className="rounded-md border border-border-strong bg-surface px-3 py-1.5 text-sm font-medium hover:bg-canvas">
-          Filtern
-        </button>
-      </form>
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <TableSearch targetId="produkte" />
+        <Link href={showArchived ? "/products" : "/products?archived=1"} className="text-sm text-ink-tertiary hover:text-accent">
+          {showArchived ? "Archivierte ausblenden" : "Archivierte zeigen"}
+        </Link>
+      </div>
+      <p className="mb-4 text-xs text-ink-tertiary">
+        Ø EK aus allen Zugängen. Ø VK und Marge aus den Verkäufen, bei denen ein Preis gebucht ist.
+      </p>
 
       {products.length === 0 ? (
-        <EmptyState
-          title="Keine Produkte gefunden"
-          hint={q ? "Suchbegriff anpassen oder neues Produkt anlegen." : "Lege dein erstes Produkt an."}
-          action={<LinkButton href="/products/new" variant="primary">Neues Produkt</LinkButton>}
-        />
+        <EmptyState title="Noch keine Produkte" hint="Produkte entstehen beim Buchen unter Bestand." />
       ) : (
-        <Table>
-          <THead>
-            <tr>
-              <Th>Produkt</Th>
-              <Th>Set / Sprache</Th>
-              <Th align="right">Bestand</Th>
-              <Th align="right">Reserviert</Th>
-              <Th align="right">Frei</Th>
-              <Th align="right">Unterwegs</Th>
-              <Th align="right">Ø Einkauf</Th>
-              <Th align="right">Verkauft</Th>
-              <Th align="right">Marge</Th>
-            </tr>
-          </THead>
-          <tbody>
-            {products.map((p) => {
-              const stock = stockMap.get(p.id) ?? { onHand: 0, reserved: 0, available: 0 };
-              const price = priceMap.get(p.id);
-              const sales = salesMap.get(p.id);
-              return (
-                <Tr key={p.id} muted={!p.active}>
-                  <Td>
-                    <Link href={`/products/${p.id}`} className="font-medium hover:text-accent">
-                      {p.name}
-                    </Link>
-                    <span className="block text-xs text-ink-tertiary">
-                      {p.sku}
-                      {!p.active && " · archiviert"}
-                    </span>
-                  </Td>
-                  <Td>
-                    <span className="text-ink-secondary">{p.setName ?? "–"}</span>
-                    {p.language && <Badge className="ml-1.5">{p.language}</Badge>}
-                  </Td>
-                  <Td align="right">{formatNumber(stock.onHand)}</Td>
-                  <Td align="right">{stock.reserved > 0 ? formatNumber(stock.reserved) : "–"}</Td>
-                  <Td align="right" className="font-medium">{formatNumber(stock.available)}</Td>
-                  <Td align="right">{formatNumber(inTransitMap.get(p.id) ?? 0)}</Td>
-                  <Td align="right">{formatEur(price?.weightedAvgCents)}</Td>
-                  <Td align="right">{sales ? formatNumber(sales.soldQty) : "–"}</Td>
-                  <Td align="right">
-                    {sales?.marginPct !== null && sales?.marginPct !== undefined
-                      ? `${(sales.marginPct * 100).toFixed(1)} %`
-                      : "–"}
-                  </Td>
-                </Tr>
-              );
-            })}
-          </tbody>
-        </Table>
+        <div id="produkte">
+          <Table>
+            <THead>
+              <tr>
+                <Th>Produkt</Th>
+                <Th align="right">Im Lager</Th>
+                <Th align="right" className="hidden sm:table-cell">Kommt noch</Th>
+                <Th align="right" className="hidden md:table-cell">Ø EK</Th>
+                <Th align="right">Verkauft</Th>
+                <Th align="right" className="hidden md:table-cell">Ø VK</Th>
+                <Th align="right">Marge</Th>
+              </tr>
+            </THead>
+            <tbody>
+              {products.map((p) => {
+                const s = stats.get(p.id);
+                return (
+                  <Tr key={p.id} muted={!p.active} search={p.name}>
+                    <Td>
+                      <Link href={`/products/${p.id}`} className="font-medium hover:text-accent">
+                        {p.name}
+                      </Link>
+                      {!p.active && <span className="ml-1.5 text-xs text-ink-tertiary">archiviert</span>}
+                    </Td>
+                    <Td align="right" className="tnum font-medium">
+                      {s?.onHand ? formatNumber(s.onHand) : "–"}
+                    </Td>
+                    <Td align="right" className="tnum hidden sm:table-cell">
+                      {s?.incoming ? formatNumber(s.incoming) : "–"}
+                    </Td>
+                    <Td align="right" className="tnum hidden md:table-cell">
+                      {s?.avgCostCents != null ? formatEur(s.avgCostCents) : "–"}
+                    </Td>
+                    <Td align="right" className="tnum">
+                      {s?.soldQty ? formatNumber(s.soldQty) : "–"}
+                    </Td>
+                    <Td align="right" className="tnum hidden md:table-cell">
+                      {s?.avgPriceCents != null ? formatEur(s.avgPriceCents) : "–"}
+                    </Td>
+                    <Td align="right" className="tnum">
+                      {s?.marginPct != null ? (
+                        <span className={s.marginPct < 0 ? "text-danger" : undefined}>
+                          {(s.marginPct * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 })} %
+                          <span className="block text-xs text-ink-tertiary">{formatEur(s.profitCents)}</span>
+                        </span>
+                      ) : (
+                        "–"
+                      )}
+                    </Td>
+                  </Tr>
+                );
+              })}
+            </tbody>
+          </Table>
+        </div>
       )}
     </div>
   );

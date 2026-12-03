@@ -7,7 +7,7 @@ import { writeAudit, diffChanges } from "../audit";
 import { nextNumber } from "../numbering";
 import { postInbound, postOutbound, getStock } from "../services/inventory";
 import { findOrCreateProduct } from "../services/matching";
-import { matchProduct, productKey } from "@/lib/booking-list";
+import { matchProduct, parseAmount, productKey } from "@/lib/booking-list";
 import { runAction, str, optStr, num, optNum } from "./helpers";
 import type { ActionState } from "@/components/form";
 
@@ -318,5 +318,31 @@ export async function mergeProductAction(_prev: ActionState, formData: FormData)
       );
     });
     return { redirect: `/products/${target.id}` };
+  });
+}
+
+/** EK netto einer Charge im Lager korrigieren (z. B. versehentlich als brutto erfasst). */
+export async function updateLotCostAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireRole("STAFF");
+    const lotId = str(formData, "lotId");
+    const eur = parseAmount(str(formData, "cost"));
+    if (eur === null || eur <= 0) throw new AppError("Bitte den EK netto je Stück angeben, z. B. 13.180,00.");
+    const cents = Math.round(eur * 100);
+    const lot = await db.purchaseLot.findUniqueOrThrow({ where: { id: lotId }, include: { product: true } });
+    if (lot.landedUnitCostEurCents === cents) return;
+    const extra = Math.max(0, lot.landedUnitCostEurCents - lot.unitCostEurCents); // anteilige Nebenkosten bleiben
+    await db.purchaseLot.update({
+      where: { id: lotId },
+      data: { landedUnitCostEurCents: cents, unitCostEurCents: Math.max(0, cents - extra) },
+    });
+    await writeAudit({
+      userId: user.id,
+      entityType: "PRODUCT",
+      entityId: lot.productId,
+      action: "CORRECTION",
+      changes: [{ field: "ekNetto", old: lot.landedUnitCostEurCents, new: cents }],
+      comment: `EK korrigiert: ${lot.product.name} ${(lot.landedUnitCostEurCents / 100).toFixed(2)} → ${eur.toFixed(2)} €`,
+    });
   });
 }

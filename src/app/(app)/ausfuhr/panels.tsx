@@ -299,11 +299,13 @@ export function AusfuhrPanel({
   protokolle,
   kurs,
   kursStand,
+  bereit = true,
 }: {
   jobs: AusfuhrJob[];
   protokolle: Record<string, string[]>;
   kurs: number;
   kursStand: string;
+  bereit?: boolean; // Lexware + KI-Schlüssel vorhanden
 }) {
   const [text, setText] = useState("");
   const [arbeitet, setArbeitet] = useState(false);
@@ -332,33 +334,51 @@ export function AusfuhrPanel({
 
   return (
     <div className="space-y-4">
-      <Card title="Ansage">
+      <Card title="Ansage: welche Cases an welchen Kunden">
         <Fehler text={fehler} />
+        {diktat.moeglich && (
+          <button
+            type="button"
+            onClick={diktat.laeuft ? diktat.stopp : diktat.start}
+            className={cn(
+              "mb-3 flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-4 text-base font-semibold transition-colors",
+              diktat.laeuft
+                ? "animate-pulse border-danger bg-danger-soft text-danger"
+                : "border-accent/40 bg-accent-soft text-accent hover:bg-accent/15"
+            )}
+          >
+            {diktat.laeuft ? <Square className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+            {diktat.laeuft ? "Ich höre zu … zum Beenden tippen" : "Mikrofon: Ausfuhr ansagen"}
+          </button>
+        )}
         <Textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={4}
-          placeholder="z. B.: An RG Inventory 4 Cases NFL Chrome Hobby, 5.585 Dollar das Case"
+          placeholder="z. B.: An Kunde A 4 Cases NFL Chrome Hobby, 5.585 Dollar das Case. An Kunde B 2 Cases Disney Mint zu 3.900 Euro."
           className="min-h-[110px] text-base"
         />
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button type="button" disabled={arbeitet || !text.trim()} onClick={verstehen} className={cn(buttonClass("primary"), (arbeitet || !text.trim()) && "opacity-60")}>
+          <button
+            type="button"
+            disabled={arbeitet || !text.trim() || !bereit}
+            onClick={verstehen}
+            className={cn(buttonClass("primary"), (arbeitet || !text.trim() || !bereit) && "opacity-60")}
+          >
             {arbeitet ? "Wird verstanden…" : "Vorschau"}
           </button>
-          {diktat.moeglich && (
-            <button type="button" onClick={diktat.laeuft ? diktat.stopp : diktat.start} className={buttonClass(diktat.laeuft ? "danger" : "secondary")}>
-              {diktat.laeuft ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-              {diktat.laeuft ? "Stopp" : "Diktieren"}
-            </button>
-          )}
           {text && (
             <button type="button" onClick={() => { setText(""); setVorschau(null); setFehler(null); }} className={buttonClass("ghost")}>
               Leeren
             </button>
           )}
         </div>
+        {!bereit && <p className="mt-2 text-xs text-warn">Für die Vorschau zuerst oben Lexware und den KI-Schlüssel einrichten.</p>}
         {!diktat.moeglich && (
-          <p className="mt-2 text-xs text-ink-tertiary">Zum Diktieren ins Textfeld tippen und das Mikrofon auf der Tastatur benutzen.</p>
+          <p className="mt-2 text-xs text-ink-tertiary">
+            Das Mikrofon-Feld gibt es nur, wenn das ERP am Mac über http://localhost:3999 geöffnet ist (Chrome oder
+            Safari). Am Handy: ins Textfeld tippen und das Mikrofon der Tastatur benutzen.
+          </p>
         )}
         <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-border pt-3">
           <Field label="Kurs: 1 € = … $" className="w-40">

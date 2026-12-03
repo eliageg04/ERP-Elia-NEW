@@ -16,7 +16,7 @@ import type { ActionState } from "@/components/form";
 
 type Tx = Parameters<Parameters<typeof db.$transaction>[0]>[0];
 
-/** Eine Buchung ausführen: Abgang (Verkauf, teuerste zuerst) oder Zugang mit EK. */
+/** Eine Buchung ausführen: Abgang (Verkauf, teuerste zuerst; Preis = VK) oder Zugang (Preis = EK). */
 async function book(
   tx: Tx,
   params: { productId: string; qty: number; unitCostCents: number | null; note: string; userId: string }
@@ -31,6 +31,7 @@ async function book(
       refType: "BUCHUNG",
       note,
       userId: params.userId,
+      unitPriceCents: params.unitCostCents, // bei Verkauf: VK netto je Stück (optional)
     });
   } else {
     await postInbound(tx, {
@@ -170,6 +171,7 @@ export async function quickBookAction(_prev: ActionState, formData: FormData): P
     const note = optStr(formData, "note") ?? "";
     const costRaw = optStr(formData, "unitCostCents");
     const unitCostCents = costRaw ? Math.round(Number(costRaw)) : null;
+    // Preis: bei Zugang der EK (Pflicht), bei Verkauf der VK (optional, für die Marge)
     if (direction === "in" && (unitCostCents === null || unitCostCents <= 0)) {
       throw new AppError("Bitte den EK netto je Stück angeben – er bestimmt den Lagerwert.");
     }

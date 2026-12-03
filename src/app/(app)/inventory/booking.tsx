@@ -183,9 +183,9 @@ export function BookingListPanel({
           }}
         />
         <p className="text-sm text-ink-secondary">
-          Eine Zeile pro Buchung: <span className="font-mono text-xs">Produkt; Menge; EK netto; Notiz</span>. Minus =
-          Verkauf, Plus = Zugang, „kommt“ in der Notiz = noch unterwegs (wird Vorbestellung). Die Liste aus dem Chat
-          kannst du direkt hineinkopieren.
+          Eine Zeile pro Buchung: <span className="font-mono text-xs">Produkt; Menge; Preis netto; Notiz</span>. Minus =
+          Verkauf (Preis = VK, optional), Plus = Zugang (Preis = EK), „kommt“ in der Notiz = noch unterwegs (wird
+          Vorbestellung). Die Liste aus dem Chat kannst du direkt hineinkopieren.
         </p>
         <textarea
           name="text"
@@ -195,7 +195,7 @@ export function BookingListPanel({
             setDone(null);
           }}
           rows={6}
-          placeholder={"Flagship Football 2026 Case; -4; ; Verkauf RE1001\nMuseum Baseball Box; +4; 474,79; Einkauf Lieferant X"}
+          placeholder={"Flagship Football 2026 Case; -4; 5.100,00; Verkauf RE1001\nMuseum Baseball Box; +4; 474,79; Einkauf Lieferant X"}
           className={cn(inputClass, "font-mono text-xs leading-relaxed")}
         />
         {state?.error && (
@@ -213,7 +213,7 @@ export function BookingListPanel({
                 <tr>
                   <th className="px-3 py-2 font-medium">Produkt</th>
                   <th className="px-3 py-2 text-right font-medium">Menge</th>
-                  <th className="px-3 py-2 text-right font-medium">EK netto</th>
+                  <th className="px-3 py-2 text-right font-medium">Preis netto</th>
                   <th className="px-3 py-2 font-medium">Notiz</th>
                   <th className="px-3 py-2 font-medium"></th>
                 </tr>
@@ -339,14 +339,12 @@ export function QuickBook({
                 className={cn(inputClass, "mt-1")}
               />
             </label>
-            {!isOut && (
-              <label className="text-xs text-ink-secondary">
-                EK netto je Stück
-                <div className="mt-1">
-                  <MoneyInput name="unitCostCents" required placeholder="z. B. 4.200,00" />
-                </div>
-              </label>
-            )}
+            <label className="text-xs text-ink-secondary">
+              {isOut ? "VK netto je Stück (optional, für die Marge)" : "EK netto je Stück"}
+              <div className="mt-1">
+                <MoneyInput name="unitCostCents" required={!isOut} placeholder={isOut ? "z. B. 4.885,00" : "z. B. 4.200,00"} />
+              </div>
+            </label>
             <label className="text-xs text-ink-secondary">
               Notiz (optional)
               <input

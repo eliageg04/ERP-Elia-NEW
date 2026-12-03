@@ -94,7 +94,7 @@ let kontaktCache: { at: number; liste: LexwareContact[] } | null = null;
 async function kontakte(): Promise<LexwareContact[]> {
   if (kontaktCache && Date.now() - kontaktCache.at < 10 * 60_000) return kontaktCache.liste;
   const cfg = await getLexwareConfig();
-  if (!cfg) throw new AppError("Lexware ist nicht verbunden (Einstellungen → Integrationen).");
+  if (!cfg) throw new AppError("Lexware ist nicht verbunden (Lexware-Abgleich → Schlüssel eintragen).");
   const liste = (await listCustomerContacts(cfg)).filter((c) => !c.archived);
   kontaktCache = { at: Date.now(), liste };
   return liste;
@@ -167,7 +167,7 @@ export async function versteheAnweisung(text: string): Promise<AusfuhrVorschau> 
   if (text.trim().length < 8) throw new AppError("Bitte die Ausfuhr ansagen: Kunde, Menge, Ware und Preis.");
   const e = getEinstellungen();
   const cfg = await getLexwareConfig();
-  if (!cfg) throw new AppError("Lexware ist nicht verbunden (Einstellungen → Integrationen).");
+  if (!cfg) throw new AppError("Lexware ist nicht verbunden (Lexware-Abgleich → Schlüssel eintragen).");
   const kontaktListe = (await kontakte()).map(kontaktOption);
   const ordner = agvOrdnerListe(e.agvRoot);
   const produkte = lese<Produkte>(F_PRODUKTE, {});
@@ -270,7 +270,7 @@ export async function erstelleAusfuhr(en: AusfuhrEntwurf): Promise<AusfuhrJob> {
   pruefe(en);
   if (!ausfuhrVerfuegbar()) throw new AppError(`Die Ausfuhr-Automatik läuft nur auf dem Mac mit dem Zoll24-Ordner (${VORLAGEN} fehlt).`);
   const cfg = await getLexwareConfig();
-  if (!cfg) throw new AppError("Lexware ist nicht verbunden (Einstellungen → Integrationen).");
+  if (!cfg) throw new AppError("Lexware ist nicht verbunden (Lexware-Abgleich → Schlüssel eintragen).");
   const schluessel = JSON.stringify([en.contactId, en.positionen.map((p) => [p.name, p.menge, p.eurPreis])]);
   if (laufend.has(schluessel)) throw new AppError("Diese Ausfuhr wird gerade schon erstellt.");
   laufend.add(schluessel);

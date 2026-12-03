@@ -1,8 +1,49 @@
 "use client";
 
-import { Card } from "@/components/ui";
+import { useActionState, useEffect, useState } from "react";
+import { Card, buttonClass } from "@/components/ui";
 import { ActionForm, ActionButton, Field, Input, Select, SubmitButton } from "@/components/form";
-import { archiveProductAction, mergeProductAction, renameProductAction } from "@/server/actions/products";
+import { archiveProductAction, mergeProductAction, renameProductAction, updateLotCostAction } from "@/server/actions/products";
+import { formatEur } from "@/lib/money";
+
+/** EK einer Charge anzeigen; mit „ändern“ direkt korrigieren. */
+export function LotCost({ lotId, cents }: { lotId: string; cents: number }) {
+  const [edit, setEdit] = useState(false);
+  const [state, action, pending] = useActionState(updateLotCostAction, null);
+  useEffect(() => {
+    if (state?.ok) setEdit(false);
+  }, [state]);
+  if (!edit) {
+    return (
+      <span className="inline-flex items-center gap-2">
+        {formatEur(cents)}
+        <button type="button" onClick={() => setEdit(true)} className="text-xs text-ink-tertiary hover:text-accent">
+          ändern
+        </button>
+      </span>
+    );
+  }
+  return (
+    <form action={action} className="inline-flex flex-wrap items-center justify-end gap-1.5">
+      <input type="hidden" name="lotId" value={lotId} />
+      <input
+        name="cost"
+        autoFocus
+        inputMode="decimal"
+        defaultValue={(cents / 100).toLocaleString("de-DE", { minimumFractionDigits: 2 })}
+        aria-label="EK netto je Stück"
+        className="w-28 rounded-md border border-border-strong bg-surface px-2 py-1 text-right text-sm"
+      />
+      <button type="submit" disabled={pending} className={buttonClass("primary", "sm")}>
+        Speichern
+      </button>
+      <button type="button" onClick={() => setEdit(false)} className="text-xs text-ink-tertiary hover:text-ink">
+        Abbrechen
+      </button>
+      {state?.error && <span className="w-full text-right text-xs text-danger">{state.error}</span>}
+    </form>
+  );
+}
 
 /** Name ändern, Duplikat zusammenführen, archivieren – eingeklappt, weil selten gebraucht. */
 export function ProductSettings({

@@ -380,6 +380,7 @@ model InventoryTransaction {
   refType   String? // GOODS_RECEIPT|CUSTOMER_SHIPMENT|MANUAL|IMPORT|...
   refId     String?
   note      String?
+  unitPriceCents Int? // VK netto je Stück bei Verkäufen (wenn bekannt) – für die Marge
   createdById String?
   createdAt DateTime @default(now())
 

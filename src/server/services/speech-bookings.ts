@@ -23,7 +23,7 @@ const Schema = z.object({
         ekNetto: z
           .number()
           .nullable()
-          .describe("Einkaufspreis netto je Stück in EUR – nur bei Zugängen und nur, wenn er genannt wurde"),
+          .describe("Preis netto je Stück in EUR, nur wenn genannt: bei Zugängen der Einkaufspreis, bei Verkäufen der Verkaufspreis"),
         notiz: z
           .string()
           .describe("Kurz, z. B. „Verkauf RE1001 Kunde A“ oder „Einkauf Lieferant B R-77“ oder „kommt · Lieferant B R-78“; Rechnungsnummern übernehmen, wenn genannt"),
@@ -61,7 +61,7 @@ export async function speechToBookings(ansage: string): Promise<{ text: string; 
   const instruction =
     "Du führst das Lager von Elias Sammelkarten-Großhandel. Wandle seine gesprochene Ansage in Lagerbuchungen um.\n" +
     "Regeln:\n" +
-    "- Verkauf, „raus“, „geht an“, „verschickt“ → negative Menge. Einkauf direkt ins Lager → positive Menge mit EK netto je Stück, wenn genannt.\n" +
+    "- Verkauf, „raus“, „geht an“, „verschickt“ → negative Menge, mit VK netto je Stück, wenn genannt. Einkauf direkt ins Lager → positive Menge mit EK netto je Stück, wenn genannt.\n" +
     "- Neu gekauft, aber noch unterwegs („kommt“, „unterwegs“, „on the way“) → positive Menge mit EK, Notiz beginnt mit „kommt · <Großhändler> <Rechnungsnummer>“. Das wird eine Vorbestellung, kein Bestand.\n" +
     "- Ware aus einer offenen Vorbestellung, die ankommt, ist KEINE Buchung: trage sie unter vorbestellungenAngekommen ein.\n" +
     "- Produktnamen immer exakt aus der Produktliste übernehmen (Case und Box unterscheiden). Wenn nichts passt: neuer Name und Rückfrage.\n" +
@@ -75,7 +75,7 @@ export async function speechToBookings(ansage: string): Promise<{ text: string; 
     .map(
       (z) =>
         `${z.produkt.replace(/;/g, ",").trim()}; ${z.menge > 0 ? "+" : ""}${z.menge}; ${
-          z.ekNetto != null && z.menge > 0 ? eur(z.ekNetto) : ""
+          z.ekNetto != null && z.ekNetto > 0 ? eur(z.ekNetto) : ""
         }; ${z.notiz.replace(/;/g, ",").trim()}`
     )
     .join("\n");

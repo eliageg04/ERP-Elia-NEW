@@ -181,7 +181,12 @@ export default async function InventoryPage({
       <PageHeader
         title="Bestand"
         subtitle={`${rows.length} Produkte${showAll ? " (auch ohne Bestand)" : ""}`}
-        actions={<LinkButton href="/inventory/movements">Verlauf</LinkButton>}
+        actions={
+          <>
+            <LinkButton href="/products">Verkauft &amp; Marge</LinkButton>
+            <LinkButton href="/inventory/movements">Verlauf</LinkButton>
+          </>
+        }
       />
 
       {/* Kennzahlen */}

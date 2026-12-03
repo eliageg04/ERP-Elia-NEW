@@ -8,7 +8,7 @@ import { NotesPanel } from "@/components/notes";
 import { formatEur, toEurCents } from "@/lib/money";
 import { formatDate, formatNumber } from "@/lib/format";
 import { QuickBook } from "../../inventory/booking";
-import { ProductSettings } from "./panels";
+import { LotCost, ProductSettings } from "./panels";
 
 export const dynamic = "force-dynamic";
 
@@ -114,7 +114,9 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
                         <Td align="right" className="font-medium">
                           {formatNumber(lot.qtyRemaining)}
                         </Td>
-                        <Td align="right">{formatEur(lot.landedUnitCostEurCents)}</Td>
+                        <Td align="right">
+                          <LotCost lotId={lot.id} cents={lot.landedUnitCostEurCents} />
+                        </Td>
                       </Tr>
                     );
                   })}
@@ -173,7 +175,10 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
                       <Td align="right" className={t.qty < 0 ? "font-semibold text-danger" : "font-semibold text-ok"}>
                         {t.qty > 0 ? `+${formatNumber(t.qty)}` : formatNumber(t.qty)}
                       </Td>
-                      <Td className="text-ink-secondary">{movementText(t)}</Td>
+                      <Td className="text-ink-secondary">
+                        {movementText(t)}
+                        {t.unitPriceCents != null && <span className="text-ink-tertiary"> · VK {formatEur(t.unitPriceCents)}</span>}
+                      </Td>
                     </Tr>
                   ))}
                 </tbody>

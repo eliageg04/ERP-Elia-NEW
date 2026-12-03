@@ -144,6 +144,7 @@ export async function postOutbound(
     note?: string;
     userId?: string | null;
     allowNegative?: boolean; // nur für manuelle Korrekturen durch Admin
+    unitPriceCents?: number | null; // VK netto je Stück (Verkauf), wenn bekannt
   }
 ): Promise<{ cogsEurCents: number }> {
   if (params.qty <= 0) throw new AppError("Die Menge muss größer als 0 sein.");
@@ -164,6 +165,7 @@ export async function postOutbound(
       refType: params.refType ?? null,
       refId: params.refId ?? null,
       note: params.note ?? null,
+      unitPriceCents: params.unitPriceCents ?? null,
       createdById: params.userId ?? null,
     },
   });

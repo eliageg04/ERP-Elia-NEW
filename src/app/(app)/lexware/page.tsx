@@ -183,7 +183,8 @@ function QuestionCard({
   );
 }
 
-export default async function LexwarePage() {
+export default async function LexwarePage({ searchParams }: { searchParams: Promise<{ ki?: string }> }) {
+  const { ki } = await searchParams;
   const user = await requireUser();
   await maybeAutoSync();
 
@@ -283,9 +284,9 @@ export default async function LexwarePage() {
       )}
 
       {cfg && !aiKey && user.role === "ADMIN" && (
-        <details className="rounded-xl border border-border bg-surface">
+        <details id="ki" open={ki === "1"} className="rounded-xl border border-border bg-surface">
           <summary className="cursor-pointer select-none px-4 py-3 text-sm text-ink-secondary hover:text-ink">
-            Optional: Einkaufsrechnungen automatisch lesen lassen (KI-Schlüssel)
+            KI-Schlüssel: für Spracheingabe, Ausfuhr und automatisches Lesen von Einkaufsrechnungen
           </summary>
           <div className="border-t border-border px-4 py-4 text-sm">
             <p className="mb-3 text-ink-secondary">
