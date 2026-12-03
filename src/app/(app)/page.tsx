@@ -84,7 +84,7 @@ export default async function DashboardPage() {
 
       <div className="flex flex-wrap gap-2">
         <LinkButton href="/inventory?buchen=1" variant="primary">
-          Buchungsliste einfügen
+          Buchen (Liste oder Sprache)
         </LinkButton>
         <LinkButton href="/purchase-orders">Lieferung angekommen</LinkButton>
         <LinkButton href="/inventory">Bestand ansehen</LinkButton>

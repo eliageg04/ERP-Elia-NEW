@@ -9,6 +9,7 @@ import { formatDate, formatNumber } from "@/lib/format";
 import { OpeningStockForm } from "./opening-stock-form";
 import { BookingListPanel, QuickBook } from "./booking";
 import { bookedRefs } from "@/server/services/booked-refs";
+import { getAiApiKey } from "@/server/services/pdf-extract";
 import { TableSearch } from "@/components/table-search";
 import { PoDeliveredButton } from "../purchase-orders/po-card-actions";
 
@@ -75,7 +76,11 @@ export default async function InventoryPage({
       orderBy: { orderedAt: "desc" },
     }),
   ]);
-  const [statsMap, booked] = await Promise.all([getPoLineStatsBulk(openPos.map((po) => po.id)), bookedRefs()]);
+  const [statsMap, booked, aiKey] = await Promise.all([
+    getPoLineStatsBulk(openPos.map((po) => po.id)),
+    bookedRefs(),
+    getAiApiKey(),
+  ]);
 
   // Ø Landed Cost + Bestandswert je Produkt aus den offenen Chargen (JS-Aggregation)
   const lotAgg = new Map<string, { qty: number; valueCents: number }>();
@@ -183,7 +188,12 @@ export default async function InventoryPage({
 
       {/* Buchen */}
       <div className="mb-4 flex flex-wrap items-start gap-2">
-        <BookingListPanel products={bookingProducts} booked={[...booked]} open={params.buchen === "1"} />
+        <BookingListPanel
+          products={bookingProducts}
+          booked={[...booked]}
+          aiEnabled={Boolean(aiKey)}
+          open={params.buchen === "1"}
+        />
         <OpeningStockForm
           products={products
             .filter((p) => p.active)

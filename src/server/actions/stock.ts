@@ -8,6 +8,8 @@ import { getStockMap, postInbound, postOutbound } from "../services/inventory";
 import { findOrCreateProduct } from "../services/matching";
 import { resolveBookings, type ParsedBooking } from "@/lib/booking-list";
 import { bookedRefs } from "../services/booked-refs";
+import { speechToBookings } from "../services/speech-bookings";
+import { toUserMessage } from "../errors";
 import { runAction, str, optStr, num } from "./helpers";
 import type { ActionState } from "@/components/form";
 
@@ -112,4 +114,19 @@ export async function quickBookAction(_prev: ActionState, formData: FormData): P
       });
     });
   });
+}
+
+/** Gesprochene Ansage → Zeilen für die Buchungsliste (noch nichts gebucht). */
+export async function speechToBookingsAction(
+  ansage: string
+): Promise<{ text?: string; hinweise?: string[]; error?: string }> {
+  try {
+    await requireRole("STAFF");
+    const t = ansage.trim();
+    if (!t) return { error: "Bitte zuerst etwas sagen oder eintippen." };
+    if (t.length > 4000) return { error: "Die Ansage ist zu lang – bitte in kleineren Teilen." };
+    return await speechToBookings(t);
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
 }

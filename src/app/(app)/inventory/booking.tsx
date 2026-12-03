@@ -1,13 +1,14 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useFormStatus } from "react-dom";
 import { cn } from "@/lib/format";
 import { buttonClass } from "@/components/ui";
 import { MoneyInput } from "@/components/form";
 import { resolveBookings, type BookingProduct } from "@/lib/booking-list";
-import { bookListAction, quickBookAction } from "@/server/actions/stock";
+import { bookListAction, quickBookAction, speechToBookingsAction } from "@/server/actions/stock";
+import { useDiktat } from "@/components/use-diktat";
 
 const inputClass =
   "w-full rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-sm text-ink " +
@@ -29,6 +30,80 @@ function Submit({ children, disabled, variant = "primary" }: { children: React.R
 const eur = (cents: number) =>
   (cents / 100).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
 
+/** Sprechen statt tippen: Ansage → KI macht Buchungszeilen → landen in der Liste. */
+function SpeechBox({ aiEnabled, onLines }: { aiEnabled: boolean; onLines: (text: string) => void }) {
+  const [ansage, setAnsage] = useState("");
+  const [hinweise, setHinweise] = useState<string[]>([]);
+  const [fehler, setFehler] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const diktat = useDiktat((t) => setAnsage((a) => (a ? `${a} ${t}` : t)));
+
+  const umwandeln = () => {
+    setFehler(null);
+    setHinweise([]);
+    startTransition(async () => {
+      const r = await speechToBookingsAction(ansage);
+      if (r.error) {
+        setFehler(r.error);
+        return;
+      }
+      if (r.text) onLines(r.text);
+      setHinweise(r.hinweise ?? []);
+      if (!r.text && !(r.hinweise ?? []).length) setFehler("Keine Buchung erkannt – bitte genauer sagen, was rein- oder rausgeht.");
+      else setAnsage("");
+    });
+  };
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-border bg-canvas/50 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-medium">Sprechen statt tippen</span>
+        {diktat.moeglich ? (
+          <button
+            type="button"
+            onClick={diktat.laeuft ? diktat.stopp : diktat.start}
+            className={cn(buttonClass(diktat.laeuft ? "danger" : "secondary", "sm"), "whitespace-nowrap")}
+          >
+            {diktat.laeuft ? "■ Stopp" : "🎤 Mikrofon an"}
+          </button>
+        ) : (
+          <span className="text-xs text-ink-tertiary">Ins Feld tippen oder Mac-Diktat (2× Fn-Taste) benutzen.</span>
+        )}
+      </div>
+      <textarea
+        value={ansage}
+        onChange={(e) => setAnsage(e.target.value)}
+        rows={3}
+        placeholder="z. B.: Heute raus 2 Disney Mint an Kunde X, Rechnung RE1001. Rein 4 Bowman Chrome Hobby Case von Lieferant Y zu 5040."
+        className={inputClass}
+      />
+      {!aiEnabled && (
+        <p className="text-xs text-warn">
+          Für die Spracheingabe braucht das ERP einen KI-Schlüssel (Lexware-Abgleich → „Optional: KI-Schlüssel“).
+        </p>
+      )}
+      {fehler && <p className="text-sm text-danger">{fehler}</p>}
+      {hinweise.length > 0 && (
+        <ul className="list-disc space-y-0.5 pl-5 text-sm text-warn">
+          {hinweise.map((h) => (
+            <li key={h}>{h}</li>
+          ))}
+        </ul>
+      )}
+      <div>
+        <button
+          type="button"
+          onClick={umwandeln}
+          disabled={!ansage.trim() || pending || !aiEnabled}
+          className={cn(buttonClass("secondary", "md"), (!ansage.trim() || pending || !aiEnabled) && "cursor-not-allowed opacity-50")}
+        >
+          {pending ? "Wird verstanden…" : "In Buchungszeilen umwandeln"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Buchungsliste einfügen: Text aus dem Chat (oder selbst getippt) →
  * Vorschau mit Prüfung → ein Klick bucht alles.
@@ -36,10 +111,12 @@ const eur = (cents: number) =>
 export function BookingListPanel({
   products,
   booked,
+  aiEnabled = false,
   open: initiallyOpen = false,
 }: {
   products: BookingProduct[];
   booked: string[];
+  aiEnabled?: boolean;
   open?: boolean;
 }) {
   const bookedSet = useMemo(() => new Set(booked), [booked]);
@@ -64,7 +141,7 @@ export function BookingListPanel({
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)} className={buttonClass("primary", "md")}>
-        Buchungsliste einfügen
+        Buchen (Liste oder Sprache)
       </button>
     );
   }
@@ -72,12 +149,19 @@ export function BookingListPanel({
   return (
     <div className="mb-6 w-full rounded-xl border border-accent/40 bg-surface">
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
-        <h2 className="text-sm font-semibold">Buchungsliste einfügen</h2>
+        <h2 className="text-sm font-semibold">Buchen</h2>
         <button type="button" onClick={() => setOpen(false)} className="text-sm text-ink-tertiary hover:text-ink">
           Schließen
         </button>
       </div>
       <form action={action} className="flex flex-col gap-3 px-4 py-4">
+        <SpeechBox
+          aiEnabled={aiEnabled}
+          onLines={(lines) => {
+            setText((t) => (t.trim() ? `${t.trim()}\n${lines}` : lines));
+            setDone(null);
+          }}
+        />
         <p className="text-sm text-ink-secondary">
           Eine Zeile pro Buchung: <span className="font-mono text-xs">Produkt; Menge; EK netto; Notiz</span>. Minus =
           Verkauf, Plus = Zugang. Die Liste aus dem Chat kannst du direkt hineinkopieren.
