@@ -195,3 +195,26 @@ describe("Großhändler mit Zahl im Namen", () => {
     expect(matchSupplier("kommt · Gamma9", s)?.id).toBe("d");
   });
 });
+
+describe("Teilbuchungen einer Rechnung", () => {
+  it("erlaubt „(2 von 3)“ neben „(1 von 3)“, sperrt aber dieselbe Teilzeile und Zeilen ohne Zusatz", () => {
+    const booked = new Set(["p1|RE1001", "p1|RE1001|2/3"]);
+    const rows = resolveBookings(
+      "Flagship Football 2026 Case; -1; ; Verkauf RE1001 (1 von 3)\nFlagship Football 2026 Case; -2; ; Verkauf RE1001 (2 von 3)\nFlagship Football 2026 Case; -1; ; Verkauf RE1001",
+      products,
+      booked
+    );
+    expect(rows[0].error).toBeNull();
+    expect(rows[1].error).toMatch(/Schon gebucht/);
+    expect(rows[2].error).toMatch(/Schon gebucht/);
+  });
+});
+
+describe("Neues Produkt in derselben Liste verkaufen", () => {
+  it("erlaubt Zugang und Verkauf eines neuen Produkts in einer Liste", () => {
+    const rows = resolveBookings("Ganz Neu Case; +2; 400; Einkauf R-9\nGanz Neu Case; -2; 500; Verkauf RE1009\nGanz Neu Case; -1; ; Verkauf RE1010", products);
+    expect(rows[0]).toMatchObject({ isNew: true, error: null });
+    expect(rows[1].error).toBeNull();
+    expect(rows[2].error).toMatch(/nicht im ERP/);
+  });
+});

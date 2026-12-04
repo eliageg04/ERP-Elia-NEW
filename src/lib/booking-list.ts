@@ -170,6 +170,12 @@ export function matchProduct<P extends { name: string }>(name: string, products:
  * Belegnummern aus einer Notiz (z. B. „Verkauf RE1061 ACM“ → RE1061, „Kossmann 29879“ → 29879).
  * Dient dem Schutz vor doppelt eingefügten Buchungen.
  */
+/** Teilbuchung einer Rechnung, z. B. „(2 von 3)“ → „2/3“ – darf neben anderen Teilen derselben Rechnung stehen. */
+export function partMarker(note: string | null | undefined): string | null {
+  const m = note?.match(/\((\d+)\s*(?:von|of|\/)\s*(\d+)\)/i);
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
 export function refTokens(note: string | null | undefined): string[] {
   if (!note) return [];
   return note
@@ -235,6 +241,7 @@ export function resolveBookings(
 ): ParsedBooking[] {
   const running = new Map(products.map((p) => [p.id, p.onHand]));
   const openLeft = new Map(openLines.map((l) => [l.lineId, l.open]));
+  const newStock = new Map<string, number>(); // neue Produkte, die weiter oben in derselben Liste zugehen
   return parseBookingText(text).map((row) => {
     const product = matchProduct(row.name, products);
     let error = row.error;
@@ -279,15 +286,20 @@ export function resolveBookings(
       }
     }
     if (!error && product && !arrived) {
-      const dup = refTokens(row.note).find((t) => booked.has(`${product.id}|${t}`));
+      const part = partMarker(row.note);
+      const dup = refTokens(row.note).find((t) => booked.has(part ? `${product.id}|${t}|${part}` : `${product.id}|${t}`));
       if (dup) error = `Schon gebucht (${dup}) – Zeile löschen, wenn sie doppelt ist.`;
     }
     if (!error && row.qty > 0 && !incoming && !arrived && ref && existingOrderRefs.has(ref)) {
       error = `Zu ${ref} gibt es eine Vorbestellung – „angekommen“ statt „Einkauf“ schreiben, dann wird sie abgehakt.`;
     }
     if (!error && row.qty < 0) {
-      if (!product) error = "Produkt nicht im ERP gefunden – Namen wie im Bestand schreiben.";
-      else {
+      if (!product) {
+        const have = newStock.get(productKey(row.name)) ?? 0;
+        if (have <= 0) error = "Produkt nicht im ERP gefunden – Namen wie im Bestand schreiben.";
+        else if (have < -row.qty) error = `Nur ${have} im Lager – Abgang von ${-row.qty} nicht möglich.`;
+        else newStock.set(productKey(row.name), have + row.qty);
+      } else {
         const have = running.get(product.id) ?? 0;
         if (have < -row.qty) error = `Nur ${have} im Lager – Abgang von ${-row.qty} nicht möglich.`;
         else running.set(product.id, have + row.qty);
@@ -297,6 +309,7 @@ export function resolveBookings(
       if (!product) {
         isNew = true;
         if (row.unitCostCents === null) error = "Neues Produkt – bitte EK netto je Stück angeben.";
+        else if (!incoming) newStock.set(productKey(row.name), (newStock.get(productKey(row.name)) ?? 0) + row.qty);
       } else if (!incoming) {
         running.set(product.id, (running.get(product.id) ?? 0) + row.qty);
       }
