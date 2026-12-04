@@ -186,3 +186,12 @@ describe("Lieferung angekommen", () => {
     expect(rows[0].error).toMatch(/angekommen/);
   });
 });
+
+describe("Großhändler mit Zahl im Namen", () => {
+  it("findet „Lieferant9 S.L.“ auch ohne die Zahl", async () => {
+    const { matchSupplier } = await import("@/lib/booking-list");
+    const s = [{ id: "d", name: "Gamma9 S.L.", aliases: null }, { id: "e", name: "Delta Cards", aliases: null }];
+    expect(matchSupplier("kommt · Gamma DZ9-1", s)?.id).toBe("d");
+    expect(matchSupplier("kommt · Gamma9", s)?.id).toBe("d");
+  });
+});

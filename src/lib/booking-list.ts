@@ -197,6 +197,10 @@ function words(text: string): string[] {
     .replace(/ß/g, "s")
     .replace(/'s\b/g, "s")
     .split(/[^a-z0-9]+/)
+    .flatMap((w) => {
+      const alpha = w.match(/^([a-z]{3,})\d+$/)?.[1]; // „darizard9“ soll auch „Darizard“ treffen
+      return alpha ? [w, alpha] : [w];
+    })
     .filter((w) => w.length >= 3 && !STOP.has(w) && !/^\d+$/.test(w));
 }
 
