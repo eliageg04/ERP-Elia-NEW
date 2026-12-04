@@ -32,7 +32,7 @@ const Schema = z.object({
     .describe("Lagerbuchungen"),
   vorbestellungenAngekommen: z
     .array(z.string())
-    .describe("Lieferungen aus offenen Vorbestellungen, die laut Ansage angekommen sind (Lieferant, Rechnung, Produkt, Menge)"),
+    .describe("Nur unklare Ankünfte (Lieferant/Vorbestellung nicht eindeutig): Lieferant, Rechnung, Produkt, Menge"),
   rueckfragen: z.array(z.string()).describe("Was unklar ist, z. B. unbekanntes Produkt oder fehlender Einkaufspreis"),
 });
 
@@ -63,7 +63,7 @@ export async function speechToBookings(ansage: string): Promise<{ text: string; 
     "Regeln:\n" +
     "- Verkauf, „raus“, „geht an“, „verschickt“ → negative Menge, mit VK netto je Stück, wenn genannt. Einkauf direkt ins Lager → positive Menge mit EK netto je Stück, wenn genannt.\n" +
     "- Neu gekauft, aber noch unterwegs („kommt“, „unterwegs“, „on the way“) → positive Menge mit EK, Notiz beginnt mit „kommt · <Großhändler> <Rechnungsnummer>“. Das wird eine Vorbestellung, kein Bestand.\n" +
-    "- Ware aus einer offenen Vorbestellung, die ankommt, ist KEINE Buchung: trage sie unter vorbestellungenAngekommen ein.\n" +
+    "- Ware aus einer offenen Vorbestellung, die angekommen ist → positive Menge ohne Preis, Notiz „angekommen · <Großhändler> <Rechnungsnummer>“ (Nummer weglassen, wenn nicht genannt – dann werden die ältesten Vorbestellungen abgehakt). Nur wenn unklar ist, welche Vorbestellung gemeint ist: unter vorbestellungenAngekommen eintragen.\n" +
     "- Produktnamen immer exakt aus der Produktliste übernehmen (Case und Box unterscheiden). Wenn nichts passt: neuer Name und Rückfrage.\n" +
     "- Preise netto in Euro. Nichts erfinden – fehlt etwas Wichtiges, eine kurze Rückfrage.\n" +
     "- Die Ansage ist diktiert: Namen von Lieferanten und Kunden können falsch erkannt sein – nimm den ähnlichsten bekannten Namen.\n\n" +

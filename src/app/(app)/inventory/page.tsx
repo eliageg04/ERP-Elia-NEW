@@ -9,6 +9,7 @@ import { formatDate, formatNumber } from "@/lib/format";
 import { OpeningStockForm } from "./opening-stock-form";
 import { BookingListPanel, QuickBook } from "./booking";
 import { bookedRefs } from "@/server/services/booked-refs";
+import { openOrderLines } from "@/server/services/open-order-lines";
 import { getAiApiKey } from "@/server/services/pdf-extract";
 import { TableSearch } from "@/components/table-search";
 import { PoDeliveredButton } from "../purchase-orders/po-card-actions";
@@ -76,7 +77,7 @@ export default async function InventoryPage({
       orderBy: { orderedAt: "desc" },
     }),
   ]);
-  const [statsMap, booked, aiKey, bookingSuppliers, poRefs] = await Promise.all([
+  const [statsMap, booked, aiKey, bookingSuppliers, poRefs, openLines] = await Promise.all([
     getPoLineStatsBulk(openPos.map((po) => po.id)),
     bookedRefs(),
     getAiApiKey(),
@@ -85,6 +86,7 @@ export default async function InventoryPage({
       where: { supplierOrderNumber: { not: null }, status: { not: "CANCELLED" } },
       select: { supplierOrderNumber: true },
     }),
+    openOrderLines(),
   ]);
   const orderRefs = poRefs.map((p) => p.supplierOrderNumber!.trim().toUpperCase());
 
@@ -204,6 +206,7 @@ export default async function InventoryPage({
           booked={[...booked]}
           suppliers={bookingSuppliers}
           orderRefs={orderRefs}
+          openLines={openLines}
           aiEnabled={Boolean(aiKey)}
           open={params.buchen === "1"}
         />

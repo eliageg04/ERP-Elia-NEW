@@ -6,7 +6,7 @@ import { useFormStatus } from "react-dom";
 import { cn } from "@/lib/format";
 import { buttonClass } from "@/components/ui";
 import { MoneyInput } from "@/components/form";
-import { resolveBookings, type BookingProduct, type BookingSupplier } from "@/lib/booking-list";
+import { resolveBookings, type BookingProduct, type BookingSupplier, type OpenOrderLine } from "@/lib/booking-list";
 import { bookListAction, quickBookAction, speechToBookingsAction } from "@/server/actions/stock";
 import { useDiktat } from "@/components/use-diktat";
 
@@ -113,6 +113,7 @@ export function BookingListPanel({
   booked,
   suppliers = [],
   orderRefs = [],
+  openLines = [],
   aiEnabled = false,
   open: initiallyOpen = false,
 }: {
@@ -120,6 +121,7 @@ export function BookingListPanel({
   booked: string[];
   suppliers?: BookingSupplier[];
   orderRefs?: string[];
+  openLines?: OpenOrderLine[];
   aiEnabled?: boolean;
   open?: boolean;
 }) {
@@ -131,8 +133,8 @@ export function BookingListPanel({
   const [state, action] = useActionState(bookListAction, null);
   const lastState = useRef(state);
   const rows = useMemo(
-    () => resolveBookings(text, products, bookedSet, suppliers, orderRefSet),
-    [text, products, bookedSet, suppliers, orderRefSet]
+    () => resolveBookings(text, products, bookedSet, suppliers, orderRefSet, openLines),
+    [text, products, bookedSet, suppliers, orderRefSet, openLines]
   );
   const errors = rows.filter((r) => r.error).length;
   // Zeilen, die schon im ERP stehen (gleicher Beleg beim selben Produkt / Vorbestellung gibt es schon)
@@ -185,7 +187,8 @@ export function BookingListPanel({
         <p className="text-sm text-ink-secondary">
           Eine Zeile pro Buchung: <span className="font-mono text-xs">Produkt; Menge; Preis netto; Notiz</span>. Minus =
           Verkauf (Preis = VK, optional), Plus = Zugang (Preis = EK), „kommt“ in der Notiz = noch unterwegs (wird
-          Vorbestellung). Die Liste aus dem Chat kannst du direkt hineinkopieren.
+          Vorbestellung), „angekommen · Großhändler“ = Vorbestellung abhaken. Die Liste aus dem Chat kannst du direkt
+          hineinkopieren.
         </p>
         <textarea
           name="text"
@@ -229,6 +232,11 @@ export function BookingListPanel({
                           kommt noch{r.supplierName ? ` · ${r.supplierName}` : ""}
                         </span>
                       )}
+                      {r.arrival && (
+                        <span className="ml-2 rounded bg-ok-soft px-1.5 py-0.5 text-[11px] text-ok">
+                          angekommen · {r.supplierName} ({r.arrival.map((a) => `${a.qty}× ${a.ref ?? "ohne Nr."}`).join(", ")})
+                        </span>
+                      )}
                       {r.productName && r.productName !== r.name && (
                         <span className="block text-xs text-ink-tertiary">eingegeben: {r.name}</span>
                       )}
@@ -237,7 +245,7 @@ export function BookingListPanel({
                       {r.qty > 0 ? `+${r.qty}` : r.qty}
                     </td>
                     <td className="tnum px-3 py-2 text-right text-ink-secondary">
-                      {r.unitCostCents !== null ? eur(r.unitCostCents) : r.qty > 0 ? "Ø EK" : "–"}
+                      {r.unitCostCents !== null ? eur(r.unitCostCents) : r.arrival ? "EK der Vorbestellung" : r.qty > 0 ? "Ø EK" : "–"}
                     </td>
                     <td className="px-3 py-2 text-ink-secondary">{r.note || (r.qty < 0 ? "Verkauf" : "Zugang")}</td>
                     <td className="px-3 py-2 text-xs">

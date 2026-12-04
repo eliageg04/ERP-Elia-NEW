@@ -207,14 +207,14 @@ export async function postGoodsReceipt(params: {
     note?: string;
   }>;
   userId?: string | null;
-}) {
+}, outerTx?: Tx) {
   const items = params.items.filter(
     (i) => i.qtyReceived > 0 || (i.qtyDamaged ?? 0) > 0 || (i.qtyMissing ?? 0) > 0
   );
   if (items.length === 0) {
     throw new AppError("Bitte mindestens eine Menge erfassen.");
   }
-  return db.$transaction(async (tx) => {
+  const run = async (tx: Tx) => {
     const po = await tx.purchaseOrder.findUniqueOrThrow({
       where: { id: params.purchaseOrderId },
       include: { lines: true, costs: true },
@@ -330,7 +330,8 @@ export async function postGoodsReceipt(params: {
     );
     await recomputePoStatus(tx, po.id, params.userId);
     return receipt;
-  });
+  };
+  return outerTx ? run(outerTx) : db.$transaction(run);
 }
 
 /**

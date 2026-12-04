@@ -139,3 +139,50 @@ describe("Produkt aus freiem Text raten", () => {
     expect(guessProduct("Pokemon Booster", list)).toBeNull();
   });
 });
+
+describe("Lieferung angekommen", () => {
+  const suppliers = [
+    { id: "s1", name: "Lieferant Alpha GmbH", aliases: "Alpha Cards" },
+    { id: "s2", name: "Beta Trading Cards", aliases: null },
+  ];
+  const open = [
+    { lineId: "l1", purchaseOrderId: "po1", supplierId: "s1", ref: "R-10", productId: "p4", open: 1, orderedAt: "2026-11-20" },
+    { lineId: "l2", purchaseOrderId: "po2", supplierId: "s1", ref: "R-11", productId: "p4", open: 6, orderedAt: "2026-11-24" },
+    { lineId: "l3", purchaseOrderId: "po3", supplierId: "s2", ref: "B-1", productId: "p4", open: 2, orderedAt: "2026-11-19" },
+  ];
+  it("hakt ohne Rechnungsnummer die ältesten offenen Vorbestellungen ab und zählt sie zum Bestand", () => {
+    const rows = resolveBookings(
+      "NFL Chrome Hobby Case; +5; ; angekommen · Alpha\nNFL Chrome Hobby Case; -5; ; Verkauf RE1005",
+      products,
+      new Set(),
+      suppliers,
+      new Set(["R-10", "R-11", "B-1"]),
+      open
+    );
+    expect(rows[0].error).toBeNull();
+    expect(rows[0].arrival).toEqual([
+      { lineId: "l1", purchaseOrderId: "po1", qty: 1, ref: "R-10" },
+      { lineId: "l2", purchaseOrderId: "po2", qty: 4, ref: "R-11" },
+    ]);
+    expect(rows[1].error).toBeNull(); // Verkauf aus der gerade angekommenen Ware
+  });
+
+  it("prüft Rechnungsnummer und offene Menge", () => {
+    const rows = resolveBookings(
+      "NFL Chrome Hobby Case; +2; ; angekommen · Alpha R-10\nNFL Chrome Hobby Case; +2; ; angekommen · Beta B-1\nNFL Chrome Hobby Case; +1; ; angekommen · Beta",
+      products,
+      new Set(),
+      suppliers,
+      new Set(),
+      open
+    );
+    expect(rows[0].error).toMatch(/nur noch 1 offen/);
+    expect(rows[1].error).toBeNull();
+    expect(rows[2].error).toMatch(/Keine offene Vorbestellung/); // B-1 ist durch Zeile 2 erledigt
+  });
+
+  it("sperrt „Einkauf“ zu einer Rechnung, die schon Vorbestellung ist", () => {
+    const rows = resolveBookings("NFL Chrome Hobby Case; +2; 4.000; Einkauf Alpha R-11", products, new Set(), suppliers, new Set(["R-11"]), open);
+    expect(rows[0].error).toMatch(/angekommen/);
+  });
+});

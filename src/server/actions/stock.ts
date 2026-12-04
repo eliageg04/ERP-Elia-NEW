@@ -7,6 +7,8 @@ import { writeAudit } from "../audit";
 import { getStockMap, postInbound, postOutbound } from "../services/inventory";
 import { findOrCreateProduct } from "../services/matching";
 import { refTokens, resolveBookings, type ParsedBooking } from "@/lib/booking-list";
+import { postGoodsReceipt } from "../services/purchasing";
+import { openOrderLines } from "../services/open-order-lines";
 import { nextNumber } from "../numbering";
 import { bookedRefs } from "../services/booked-refs";
 import { speechToBookings } from "../services/speech-bookings";
@@ -84,13 +86,14 @@ export async function bookListAction(_prev: ActionState, formData: FormData): Pr
     const user = await requireRole("STAFF");
     const text = str(formData, "text");
     if (!text) throw new AppError("Bitte zuerst die Buchungsliste einfügen.");
-    const [products, booked, suppliers, orderRefs] = await Promise.all([
+    const [products, booked, suppliers, orderRefs, openLines] = await Promise.all([
       bookingProducts(),
       bookedRefs(),
       bookingSuppliers(),
       existingOrderRefs(),
+      openOrderLines(),
     ]);
-    const rows: ParsedBooking[] = resolveBookings(text, products, booked, suppliers, orderRefs);
+    const rows: ParsedBooking[] = resolveBookings(text, products, booked, suppliers, orderRefs, openLines);
     if (rows.length === 0) throw new AppError("Keine Buchungszeile erkannt.");
     const bad = rows.filter((r) => r.error);
     if (bad.length > 0) {
@@ -105,6 +108,19 @@ export async function bookListAction(_prev: ActionState, formData: FormData): Pr
         const orders = new Map<string, { supplierId: string; ref: string | null; note: string; lines: ParsedBooking[] }>();
         for (const row of rows) {
           const productId = row.productId ?? (await findOrCreateProduct(tx, { name: row.name })).id;
+          if (row.arrival) {
+            // Lieferung angekommen: die Vorbestellungen abhaken (Wareneingang mit deren EK)
+            const byPo = new Map<string, Array<{ poLineId: string; qtyReceived: number }>>();
+            for (const a of row.arrival) {
+              const items = byPo.get(a.purchaseOrderId) ?? [];
+              items.push({ poLineId: a.lineId, qtyReceived: a.qty });
+              byPo.set(a.purchaseOrderId, items);
+            }
+            for (const [purchaseOrderId, items] of byPo) {
+              await postGoodsReceipt({ purchaseOrderId, items, userId: user.id }, tx);
+            }
+            continue;
+          }
           if (row.incoming && row.supplierId) {
             const ref = refTokens(row.note)[0] ?? null;
             const key = `${row.supplierId}|${ref ?? ""}`;

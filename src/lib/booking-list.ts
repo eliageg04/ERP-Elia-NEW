@@ -27,7 +27,20 @@ export type ParsedBooking = {
   incoming: boolean;
   supplierId: string | null;
   supplierName: string | null;
+  /** Lieferung aus offenen Vorbestellungen ist angekommen → dort abhaken (Positionen + Menge) */
+  arrival: Array<{ lineId: string; purchaseOrderId: string; qty: number; ref: string | null }> | null;
   error: string | null;
+};
+
+/** Offene Vorbestellungs-Position (für „angekommen“-Zeilen). */
+export type OpenOrderLine = {
+  lineId: string;
+  purchaseOrderId: string;
+  supplierId: string;
+  ref: string | null; // Rechnungs-/Bestellnummer des Großhändlers, groß geschrieben
+  productId: string;
+  open: number;
+  orderedAt: string; // ISO – ohne Rechnungsnummer werden die ältesten zuerst abgehakt
 };
 
 /** Vergleichsschlüssel für Produktnamen: klein, ohne Umlaute, nur Buchstaben/Ziffern. */
@@ -79,7 +92,9 @@ function splitFields(line: string): string[] {
 
 /** Text der Buchungsliste in Zeilen zerlegen (ohne Produktzuordnung). */
 export function parseBookingText(text: string) {
-  const out: Array<Omit<ParsedBooking, "productId" | "productName" | "isNew" | "incoming" | "supplierId" | "supplierName">> = [];
+  const out: Array<
+    Omit<ParsedBooking, "productId" | "productName" | "isNew" | "incoming" | "supplierId" | "supplierName" | "arrival">
+  > = [];
   const lines = text.replace(/\r/g, "").split("\n");
   lines.forEach((rawLine, index) => {
     const raw = rawLine.trim();
@@ -165,6 +180,7 @@ export function refTokens(note: string | null | undefined): string[] {
 }
 
 const INCOMING_RE = /\b(kommt|unterwegs|vorbestell\w*|on the way)\b/i;
+const ARRIVED_RE = /\b(angekommen|eingetroffen|arrived|abgeholt|mitgebracht|geliefert)\b/i;
 
 // Allgemeine Wörter in Firmennamen, die nichts über den Lieferanten verraten
 const STOP = new Set([
@@ -210,26 +226,60 @@ export function resolveBookings(
   products: BookingProduct[],
   booked: Set<string> = new Set(), // „produktId|BELEGNUMMER“ bereits gebuchter Bewegungen
   suppliers: BookingSupplier[] = [],
-  existingOrderRefs: Set<string> = new Set() // Rechnungsnummern vorhandener Vorbestellungen (groß geschrieben)
+  existingOrderRefs: Set<string> = new Set(), // Rechnungsnummern vorhandener Vorbestellungen (groß geschrieben)
+  openLines: OpenOrderLine[] = [] // offene Vorbestellungs-Positionen (für „angekommen“)
 ): ParsedBooking[] {
   const running = new Map(products.map((p) => [p.id, p.onHand]));
+  const openLeft = new Map(openLines.map((l) => [l.lineId, l.open]));
   return parseBookingText(text).map((row) => {
     const product = matchProduct(row.name, products);
     let error = row.error;
     let isNew = false;
+    let arrival: ParsedBooking["arrival"] = null;
     const incoming = row.qty > 0 && INCOMING_RE.test(`${row.raw}`);
-    const supplier = incoming ? matchSupplier(row.note, suppliers) : null;
+    const arrived = row.qty > 0 && !incoming && ARRIVED_RE.test(`${row.raw}`);
+    const supplier = incoming || arrived ? matchSupplier(row.note, suppliers) : null;
+    const ref = refTokens(row.note)[0] ?? null;
     if (!error && incoming) {
       if (!supplier) error = "Großhändler in der Notiz nennen (wie unter Großhändler), z. B. „kommt · Lieferant X R-55“.";
       else if (row.unitCostCents === null) error = "Bitte den EK netto je Stück angeben.";
+      else if (ref && existingOrderRefs.has(ref)) error = `Vorbestellung ${ref} gibt es schon – Zeile löschen, wenn sie doppelt ist.`;
+    }
+    if (!error && arrived) {
+      if (!product) error = "Produkt nicht im ERP gefunden – Namen wie im Bestand schreiben.";
+      else if (!supplier) error = "Großhändler in der Notiz nennen, z. B. „angekommen · Lieferant X R-55“.";
       else {
-        const ref = refTokens(row.note)[0];
-        if (ref && existingOrderRefs.has(ref)) error = `Vorbestellung ${ref} gibt es schon – Zeile löschen, wenn sie doppelt ist.`;
+        // Ohne Rechnungsnummer: die ältesten offenen Vorbestellungen dieses Großhändlers zuerst
+        const candidates = openLines
+          .filter((l) => l.supplierId === supplier.id && l.productId === product.id && (!ref || l.ref === ref))
+          .sort((a, b) => a.orderedAt.localeCompare(b.orderedAt));
+        const available = candidates.reduce((a, l) => a + (openLeft.get(l.lineId) ?? 0), 0);
+        if (available < row.qty) {
+          error =
+            available === 0
+              ? `Keine offene Vorbestellung${ref ? ` ${ref}` : ""} von ${supplier.name} für dieses Produkt.`
+              : `Bei ${supplier.name}${ref ? ` (${ref})` : ""} sind nur noch ${available} offen.`;
+        } else {
+          let rest = row.qty;
+          arrival = [];
+          for (const l of candidates) {
+            const take = Math.min(rest, openLeft.get(l.lineId) ?? 0);
+            if (take <= 0) continue;
+            arrival.push({ lineId: l.lineId, purchaseOrderId: l.purchaseOrderId, qty: take, ref: l.ref });
+            openLeft.set(l.lineId, (openLeft.get(l.lineId) ?? 0) - take);
+            rest -= take;
+            if (rest === 0) break;
+          }
+          running.set(product.id, (running.get(product.id) ?? 0) + row.qty);
+        }
       }
     }
-    if (!error && product) {
+    if (!error && product && !arrived) {
       const dup = refTokens(row.note).find((t) => booked.has(`${product.id}|${t}`));
       if (dup) error = `Schon gebucht (${dup}) – Zeile löschen, wenn sie doppelt ist.`;
+    }
+    if (!error && row.qty > 0 && !incoming && !arrived && ref && existingOrderRefs.has(ref)) {
+      error = `Zu ${ref} gibt es eine Vorbestellung – „angekommen“ statt „Einkauf“ schreiben, dann wird sie abgehakt.`;
     }
     if (!error && row.qty < 0) {
       if (!product) error = "Produkt nicht im ERP gefunden – Namen wie im Bestand schreiben.";
@@ -239,7 +289,7 @@ export function resolveBookings(
         else running.set(product.id, have + row.qty);
       }
     }
-    if (!error && row.qty > 0) {
+    if (!error && row.qty > 0 && !arrived) {
       if (!product) {
         isNew = true;
         if (row.unitCostCents === null) error = "Neues Produkt – bitte EK netto je Stück angeben.";
@@ -255,6 +305,7 @@ export function resolveBookings(
       incoming,
       supplierId: supplier?.id ?? null,
       supplierName: supplier?.name ?? null,
+      arrival,
       error,
     };
   });
