@@ -117,9 +117,17 @@ describe("Ware unterwegs („kommt“)", () => {
     expect(rows[3].error).toMatch(/Großhändler/);
   });
 
-  it("sperrt Vorbestellungen, deren Rechnungsnummer es schon gibt", () => {
-    const rows = resolveBookings("Gilded Baseball Case; +1; 100; kommt · Alpha R-55", products, new Set(), suppliers, new Set(["R-55"]));
+  it("sperrt dieselbe Zeile einer vorhandenen Vorbestellung, erlaubt aber Nachträge zur Rechnung", () => {
+    const refs = new Set(["R-55", "R-55|p3"]); // Vorbestellung R-55 enthält schon das Gilded Case
+    const rows = resolveBookings(
+      "Gilded Baseball Case; +1; 100; kommt · Alpha R-55\nNFL Chrome Hobby Case; +2; 4.000; kommt · Alpha R-55",
+      products,
+      new Set(),
+      suppliers,
+      refs
+    );
     expect(rows[0].error).toMatch(/gibt es schon/);
+    expect(rows[1].error).toBeNull(); // anderes Produkt → wird der Vorbestellung hinzugefügt
   });
 });
 
@@ -156,7 +164,7 @@ describe("Lieferung angekommen", () => {
       products,
       new Set(),
       suppliers,
-      new Set(["R-10", "R-11", "B-1"]),
+      new Set(["R-10", "R-11", "B-1", "R-10|p4", "R-11|p4", "B-1|p4"]),
       open
     );
     expect(rows[0].error).toBeNull();
@@ -182,8 +190,17 @@ describe("Lieferung angekommen", () => {
   });
 
   it("sperrt „Einkauf“ zu einer Rechnung, die schon Vorbestellung ist", () => {
-    const rows = resolveBookings("NFL Chrome Hobby Case; +2; 4.000; Einkauf Alpha R-11", products, new Set(), suppliers, new Set(["R-11"]), open);
+    const refs = new Set(["R-11", "R-11|p4"]);
+    const rows = resolveBookings(
+      "NFL Chrome Hobby Case; +2; 4.000; Einkauf Alpha R-11\nGilded Baseball Case; +1; 100; Einkauf Alpha R-11",
+      products,
+      new Set(),
+      suppliers,
+      refs,
+      open
+    );
     expect(rows[0].error).toMatch(/angekommen/);
+    expect(rows[1].error).toBeNull(); // Produkt steht nicht in der Vorbestellung → normaler Einkauf
   });
 });
 
@@ -216,5 +233,16 @@ describe("Neues Produkt in derselben Liste verkaufen", () => {
     expect(rows[0]).toMatchObject({ isNew: true, error: null });
     expect(rows[1].error).toBeNull();
     expect(rows[2].error).toMatch(/nicht im ERP/);
+  });
+});
+
+describe("Schlüssel vorhandener Vorbestellungen", () => {
+  it("liefert Rechnung und Rechnung je Produkt, groß geschrieben", async () => {
+    const { orderRefKeys } = await import("@/lib/booking-list");
+    const keys = orderRefKeys([
+      { supplierOrderNumber: " fac-1 ", lines: [{ productId: "a" }, { productId: "b" }] },
+      { supplierOrderNumber: null, lines: [{ productId: "c" }] },
+    ]);
+    expect([...keys].sort()).toEqual(["FAC-1", "FAC-1|a", "FAC-1|b"]);
   });
 });

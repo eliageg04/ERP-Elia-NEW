@@ -230,13 +230,27 @@ export function matchSupplier<S extends BookingSupplier>(note: string, suppliers
   return bestScore > 0 && !tie ? best : null;
 }
 
+/** Schlüssel vorhandener Vorbestellungen: „RECHNUNG“ und je Produkt „RECHNUNG|produktId“. */
+export function orderRefKeys(
+  pos: Array<{ supplierOrderNumber: string | null; lines: Array<{ productId: string }> }>
+): Set<string> {
+  const keys = new Set<string>();
+  for (const po of pos) {
+    if (!po.supplierOrderNumber) continue;
+    const ref = po.supplierOrderNumber.trim().toUpperCase();
+    keys.add(ref);
+    for (const l of po.lines) keys.add(`${ref}|${l.productId}`);
+  }
+  return keys;
+}
+
 /** Zeilen den Produkten zuordnen und prüfen (Bestand reicht? EK vorhanden? schon gebucht?). */
 export function resolveBookings(
   text: string,
   products: BookingProduct[],
   booked: Set<string> = new Set(), // „produktId|BELEGNUMMER“ bereits gebuchter Bewegungen
   suppliers: BookingSupplier[] = [],
-  existingOrderRefs: Set<string> = new Set(), // Rechnungsnummern vorhandener Vorbestellungen (groß geschrieben)
+  existingOrderRefs: Set<string> = new Set(), // „RECHNUNG“ und „RECHNUNG|produktId“ vorhandener Vorbestellungen (groß geschrieben)
   openLines: OpenOrderLine[] = [] // offene Vorbestellungs-Positionen (für „angekommen“)
 ): ParsedBooking[] {
   const running = new Map(products.map((p) => [p.id, p.onHand]));
@@ -254,7 +268,9 @@ export function resolveBookings(
     if (!error && incoming) {
       if (!supplier) error = "Großhändler in der Notiz nennen (wie unter Großhändler), z. B. „kommt · Lieferant X R-55“.";
       else if (row.unitCostCents === null) error = "Bitte den EK netto je Stück angeben.";
-      else if (ref && existingOrderRefs.has(ref)) error = `Vorbestellung ${ref} gibt es schon – Zeile löschen, wenn sie doppelt ist.`;
+      // Gleiche Rechnung, anderes Produkt: wird der Vorbestellung hinzugefügt (Nachtrag)
+      else if (ref && product && existingOrderRefs.has(`${ref}|${product.id}`))
+        error = `Vorbestellung ${ref} mit diesem Produkt gibt es schon – Zeile löschen, wenn sie doppelt ist.`;
     }
     if (!error && arrived) {
       if (!product) error = "Produkt nicht im ERP gefunden – Namen wie im Bestand schreiben.";
@@ -290,7 +306,7 @@ export function resolveBookings(
       const dup = refTokens(row.note).find((t) => booked.has(part ? `${product.id}|${t}|${part}` : `${product.id}|${t}`));
       if (dup) error = `Schon gebucht (${dup}) – Zeile löschen, wenn sie doppelt ist.`;
     }
-    if (!error && row.qty > 0 && !incoming && !arrived && ref && existingOrderRefs.has(ref)) {
+    if (!error && row.qty > 0 && !incoming && !arrived && ref && product && existingOrderRefs.has(`${ref}|${product.id}`)) {
       error = `Zu ${ref} gibt es eine Vorbestellung – „angekommen“ statt „Einkauf“ schreiben, dann wird sie abgehakt.`;
     }
     if (!error && row.qty < 0) {

@@ -10,6 +10,7 @@ import { OpeningStockForm } from "./opening-stock-form";
 import { BookingListPanel, QuickBook } from "./booking";
 import { bookedRefs } from "@/server/services/booked-refs";
 import { openOrderLines } from "@/server/services/open-order-lines";
+import { orderRefKeys } from "@/lib/booking-list";
 import { getAiApiKey } from "@/server/services/pdf-extract";
 import { TableSearch } from "@/components/table-search";
 import { PoDeliveredButton } from "../purchase-orders/po-card-actions";
@@ -84,11 +85,11 @@ export default async function InventoryPage({
     db.supplier.findMany({ where: { active: true }, select: { id: true, name: true, aliases: true } }),
     db.purchaseOrder.findMany({
       where: { supplierOrderNumber: { not: null }, status: { not: "CANCELLED" } },
-      select: { supplierOrderNumber: true },
+      select: { supplierOrderNumber: true, lines: { select: { productId: true } } },
     }),
     openOrderLines(),
   ]);
-  const orderRefs = poRefs.map((p) => p.supplierOrderNumber!.trim().toUpperCase());
+  const orderRefs = [...orderRefKeys(poRefs)];
 
   // Ø Landed Cost + Bestandswert je Produkt aus den offenen Chargen (JS-Aggregation)
   const lotAgg = new Map<string, { qty: number; valueCents: number }>();

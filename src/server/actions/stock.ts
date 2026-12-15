@@ -6,8 +6,8 @@ import { AppError } from "../errors";
 import { writeAudit } from "../audit";
 import { getStockMap, postInbound, postOutbound } from "../services/inventory";
 import { findOrCreateProduct } from "../services/matching";
-import { refTokens, resolveBookings, type ParsedBooking } from "@/lib/booking-list";
-import { postGoodsReceipt } from "../services/purchasing";
+import { orderRefKeys, refTokens, resolveBookings, type ParsedBooking } from "@/lib/booking-list";
+import { postGoodsReceipt, recomputePoStatus } from "../services/purchasing";
 import { openOrderLines } from "../services/open-order-lines";
 import { nextNumber } from "../numbering";
 import { bookedRefs } from "../services/booked-refs";
@@ -63,13 +63,13 @@ async function bookingSuppliers() {
   return db.supplier.findMany({ where: { active: true }, select: { id: true, name: true, aliases: true } });
 }
 
-/** Rechnungsnummern vorhandener Vorbestellungen (Schutz vor doppelt angelegten Vorbestellungen). */
+/** Rechnungsnummern vorhandener Vorbestellungen, je mit ihren Produkten (Schutz vor doppelten Zeilen). */
 async function existingOrderRefs(): Promise<Set<string>> {
   const pos = await db.purchaseOrder.findMany({
     where: { supplierOrderNumber: { not: null }, status: { not: "CANCELLED" } },
-    select: { supplierOrderNumber: true },
+    select: { supplierOrderNumber: true, lines: { select: { productId: true } } },
   });
-  return new Set(pos.map((p) => p.supplierOrderNumber!.trim().toUpperCase()));
+  return orderRefKeys(pos);
 }
 
 async function bookingProducts() {
@@ -132,17 +132,26 @@ export async function bookListAction(_prev: ActionState, formData: FormData): Pr
           await book(tx, { productId, qty: row.qty, unitCostCents: row.unitCostCents, note: row.note, userId: user.id });
         }
         for (const order of orders.values()) {
-          const po = await tx.purchaseOrder.create({
-            data: {
-              orderNumber: await nextNumber("PO", tx),
-              supplierId: order.supplierId,
-              supplierOrderNumber: order.ref,
-              status: "ORDERED",
-              orderedAt: new Date(),
-              paidAt: new Date(),
-            },
-          });
-          let position = 0;
+          // Gleiche Rechnung schon als Vorbestellung da (z. B. Rechnung geändert)? Dann dort ergänzen.
+          const existing = order.ref
+            ? await tx.purchaseOrder.findFirst({
+                where: { supplierId: order.supplierId, supplierOrderNumber: order.ref, status: { not: "CANCELLED" } },
+                include: { _count: { select: { lines: true } } },
+              })
+            : null;
+          const po =
+            existing ??
+            (await tx.purchaseOrder.create({
+              data: {
+                orderNumber: await nextNumber("PO", tx),
+                supplierId: order.supplierId,
+                supplierOrderNumber: order.ref,
+                status: "ORDERED",
+                orderedAt: new Date(),
+                paidAt: new Date(),
+              },
+            }));
+          let position = existing?._count.lines ?? 0;
           for (const l of order.lines) {
             const product = await tx.product.findUniqueOrThrow({ where: { id: l.productId! } });
             await tx.purchaseOrderLine.create({
@@ -159,13 +168,14 @@ export async function bookListAction(_prev: ActionState, formData: FormData): Pr
               },
             });
           }
+          if (existing) await recomputePoStatus(tx, po.id, user.id);
           await writeAudit(
             {
               userId: user.id,
               entityType: "PURCHASE_ORDER",
               entityId: po.id,
-              action: "CREATE",
-              comment: `Vorbestellung ${order.ref ?? po.orderNumber} aus Buchungsliste (${order.note})`,
+              action: existing ? "UPDATE" : "CREATE",
+              comment: `${existing ? "Nachtrag zu" : "Vorbestellung"} ${order.ref ?? po.orderNumber} aus Buchungsliste (${order.note})`,
             },
             tx
           );
