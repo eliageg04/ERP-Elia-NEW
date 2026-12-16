@@ -213,7 +213,6 @@ function words(text: string): string[] {
 /** Großhändler aus der Notiz erkennen (Name oder „auch gebucht als“), nur wenn eindeutig. */
 export function matchSupplier<S extends BookingSupplier>(note: string, suppliers: S[]): S | null {
   const noteWords = new Set(words(note));
-  if (noteWords.size === 0) return null;
   let best: S | null = null;
   let bestScore = 0;
   let tie = false;
@@ -227,7 +226,30 @@ export function matchSupplier<S extends BookingSupplier>(note: string, suppliers
       tie = false;
     } else if (score > 0 && score === bestScore) tie = true;
   }
-  return bestScore > 0 && !tie ? best : null;
+  if (bestScore > 0) return tie ? null : best;
+  // Kurze Namen wie „Q's Cards“ haben kein Erkennungswort – dann zählt der ganze Name in der Notiz
+  const noteCompact = compact(note);
+  const hits = suppliers.filter((s) =>
+    [s.name, ...(s.aliases ?? "").split(/[,;]/)].some((n) => {
+      const c = compact(n, true);
+      return c.length >= 5 && noteCompact.includes(c);
+    })
+  );
+  return hits.length === 1 ? hits[0] : null;
+}
+
+const LEGAL = new Set(["gmbh", "ltd", "limited", "sas", "srl", "sp", "z", "o", "zoo", "inc", "llc", "ug", "haftungsbeschrankt", "kg", "ag", "sl", "bv", "co"]);
+/** Name ohne Leerzeichen/Satzzeichen (und ohne Rechtsform) – für den Namensvergleich als Ganzes. */
+function compact(text: string, dropLegal = false): string {
+  const parts = text
+    .toLowerCase()
+    .replace(/ä/g, "a")
+    .replace(/ö/g, "o")
+    .replace(/ü/g, "u")
+    .replace(/ß/g, "s")
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  return (dropLegal ? parts.filter((w) => !LEGAL.has(w)) : parts).join("");
 }
 
 /** Schlüssel vorhandener Vorbestellungen: „RECHNUNG“ und je Produkt „RECHNUNG|produktId“. */

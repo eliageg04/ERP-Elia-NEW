@@ -213,6 +213,20 @@ describe("Großhändler mit Zahl im Namen", () => {
   });
 });
 
+describe("Großhändler mit kurzem Namen", () => {
+  it("findet „Q's Cards“ am ganzen Namen, aber nicht bei Mehrdeutigkeit", async () => {
+    const { matchSupplier } = await import("@/lib/booking-list");
+    const s = [
+      { id: "q", name: "Q's Cards", aliases: null },
+      { id: "b", name: "BIG CARDS sp. z o.o.", aliases: "Big Cards" },
+    ];
+    expect(matchSupplier("kommt · Q's Cards 25343", s)?.id).toBe("q");
+    expect(matchSupplier("kommt · Qs Cards 25343", s)?.id).toBe("q");
+    expect(matchSupplier("kommt · Big Cards", s)?.id).toBe("b"); // Wortvergleich wie bisher
+    expect(matchSupplier("kommt · Cards", s)).toBeNull();
+  });
+});
+
 describe("Teilbuchungen einer Rechnung", () => {
   it("erlaubt „(2 von 3)“ neben „(1 von 3)“, sperrt aber dieselbe Teilzeile und Zeilen ohne Zusatz", () => {
     const booked = new Set(["p1|RE1001", "p1|RE1001|2/3"]);
