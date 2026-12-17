@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "../db";
+import type { Prisma } from "@prisma/client";
 import { requireRole } from "../auth";
 import { AppError } from "../errors";
 import { writeAudit } from "../audit";
@@ -80,6 +81,16 @@ async function bookingProducts() {
   return products.map((p) => ({ id: p.id, name: p.name, onHand: stock.get(p.id)?.onHand ?? 0 }));
 }
 
+/** Großhändler aus einer „kommt“-Zeile: vorhandenen gleichen Namens nehmen, sonst anlegen. */
+async function findOrCreateSupplier(tx: Prisma.TransactionClient, name: string): Promise<string> {
+  const key = name.trim().toLowerCase();
+  const all = await tx.supplier.findMany({ select: { id: true, name: true } });
+  const hit = all.find((s) => s.name.trim().toLowerCase() === key);
+  if (hit) return hit.id;
+  const created = await tx.supplier.create({ data: { code: await nextNumber("SUP", tx), name: name.trim() } });
+  return created.id;
+}
+
 /** Buchungsliste (eingefügter Text) komplett buchen – alles oder nichts. */
 export async function bookListAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   return runAction(async () => {
@@ -121,10 +132,11 @@ export async function bookListAction(_prev: ActionState, formData: FormData): Pr
             }
             continue;
           }
-          if (row.incoming && row.supplierId) {
+          if (row.incoming && (row.supplierId || (row.newSupplier && row.supplierName))) {
+            const supplierId = row.supplierId ?? (await findOrCreateSupplier(tx, row.supplierName!));
             const ref = refTokens(row.note)[0] ?? null;
-            const key = `${row.supplierId}|${ref ?? ""}`;
-            const order = orders.get(key) ?? { supplierId: row.supplierId, ref, note: row.note, lines: [] };
+            const key = `${supplierId}|${ref ?? ""}`;
+            const order = orders.get(key) ?? { supplierId, ref, note: row.note, lines: [] };
             order.lines.push({ ...row, productId });
             orders.set(key, order);
             continue;

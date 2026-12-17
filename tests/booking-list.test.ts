@@ -114,7 +114,17 @@ describe("Ware unterwegs („kommt“)", () => {
     expect(rows[0]).toMatchObject({ incoming: true, supplierId: "s1", error: null });
     expect(rows[1].error).toMatch(/Nur 0 im Lager/); // unterwegs zählt nicht als Bestand
     expect(rows[2].error).toMatch(/EK/);
-    expect(rows[3].error).toMatch(/Großhändler/);
+    // Unbekannter Großhändler: wird beim Buchen angelegt (in der Vorschau als „neu“ markiert)
+    expect(rows[3]).toMatchObject({ error: null, supplierId: null, supplierName: "Niemand", newSupplier: true });
+  });
+
+  it("liest den Namen eines neuen Großhändlers ohne Rechnungsnummer und Zusatz", async () => {
+    const { supplierNameFromNote } = await import("@/lib/booking-list");
+    expect(supplierNameFromNote("kommt · Andreas Heinrichs RE-202612158 (12 Boxen)")).toBe("Andreas Heinrichs");
+    expect(supplierNameFromNote("kommt · Neu Trading 25343")).toBe("Neu Trading");
+    expect(supplierNameFromNote("kommt · RE-55")).toBeNull(); // nur eine Nummer → Fehler wie bisher
+    const rows = resolveBookings("Gilded Baseball Case; +1; 100; kommt · RE-55", products, new Set(), suppliers);
+    expect(rows[0].error).toMatch(/Großhändler/);
   });
 
   it("sperrt dieselbe Zeile einer vorhandenen Vorbestellung, erlaubt aber Nachträge zur Rechnung", () => {

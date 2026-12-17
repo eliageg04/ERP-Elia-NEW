@@ -27,6 +27,8 @@ export type ParsedBooking = {
   incoming: boolean;
   supplierId: string | null;
   supplierName: string | null;
+  /** Großhändler steht noch nicht im ERP – wird beim Buchen mit diesem Namen angelegt */
+  newSupplier: boolean;
   /** Lieferung aus offenen Vorbestellungen ist angekommen → dort abhaken (Positionen + Menge) */
   arrival: Array<{ lineId: string; purchaseOrderId: string; qty: number; ref: string | null }> | null;
   error: string | null;
@@ -93,7 +95,10 @@ function splitFields(line: string): string[] {
 /** Text der Buchungsliste in Zeilen zerlegen (ohne Produktzuordnung). */
 export function parseBookingText(text: string) {
   const out: Array<
-    Omit<ParsedBooking, "productId" | "productName" | "isNew" | "incoming" | "supplierId" | "supplierName" | "arrival">
+    Omit<
+      ParsedBooking,
+      "productId" | "productName" | "isNew" | "incoming" | "supplierId" | "supplierName" | "newSupplier" | "arrival"
+    >
   > = [];
   const lines = text.replace(/\r/g, "").split("\n");
   lines.forEach((rawLine, index) => {
@@ -287,8 +292,11 @@ export function resolveBookings(
     const arrived = row.qty > 0 && !incoming && ARRIVED_RE.test(`${row.raw}`);
     const supplier = incoming || arrived ? matchSupplier(row.note, suppliers) : null;
     const ref = refTokens(row.note)[0] ?? null;
+    // Unbekannter Großhändler in einer „kommt“-Zeile: wird beim Buchen angelegt
+    const newSupplierName = incoming && !supplier ? supplierNameFromNote(row.note) : null;
     if (!error && incoming) {
-      if (!supplier) error = "Großhändler in der Notiz nennen (wie unter Großhändler), z. B. „kommt · Lieferant X R-55“.";
+      if (!supplier && !newSupplierName)
+        error = "Großhändler in der Notiz nennen, z. B. „kommt · Lieferant X R-55“.";
       else if (row.unitCostCents === null) error = "Bitte den EK netto je Stück angeben.";
       // Gleiche Rechnung, anderes Produkt: wird der Vorbestellung hinzugefügt (Nachtrag)
       else if (ref && product && existingOrderRefs.has(`${ref}|${product.id}`))
@@ -359,11 +367,27 @@ export function resolveBookings(
       isNew,
       incoming,
       supplierId: supplier?.id ?? null,
-      supplierName: supplier?.name ?? null,
+      supplierName: supplier?.name ?? newSupplierName,
+      newSupplier: !supplier && !!newSupplierName,
       arrival,
       error,
     };
   });
+}
+
+/** Großhändler-Name aus „kommt · Name R-55 (Zusatz)“ – ohne Stichwort, Rechnungsnummer und Klammern. */
+export function supplierNameFromNote(note: string): string | null {
+  const refs = new Set(refTokens(note));
+  const name = note
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/\b(kommt|noch|unterwegs|vorbestellt|vorbestellung|on the way|von|bei)\b/gi, " ")
+    .split(/[\s·:]+/)
+    .map((w) => w.trim())
+    .filter((w) => w && !refs.has(w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "").toUpperCase()) && !/^[\d.,/-]+$/.test(w))
+    .join(" ")
+    .replace(/^[-–,;]+|[-–,;]+$/g, "")
+    .trim();
+  return (name.match(/[A-Za-zÄÖÜäöüß]/g)?.length ?? 0) >= 3 ? name : null;
 }
 
 /**

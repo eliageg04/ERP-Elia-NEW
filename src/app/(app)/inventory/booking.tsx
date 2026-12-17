@@ -230,6 +230,7 @@ export function BookingListPanel({
                       {r.incoming && (
                         <span className="ml-2 rounded bg-info-soft px-1.5 py-0.5 text-[11px] text-info">
                           kommt noch{r.supplierName ? ` · ${r.supplierName}` : ""}
+                          {r.newSupplier && " (neuer Großhändler)"}
                         </span>
                       )}
                       {r.arrival && (
